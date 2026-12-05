@@ -1,0 +1,14 @@
+{
+  "name": "grid-piano",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A 12 by 7 grid piano in one self-contained HTML file.",
+  "license": "Unlicense",
+  "scripts": {
+    "test": "node --test tests/sound.test.mjs tests/safety.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

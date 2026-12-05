@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-l138esCdNmnBOYV5Jp0Dp7ABOTzzNvAHKJciH7O3/1g='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12 × 7 Piano</title>
+<link rel="icon" href="data:,">
+<style>
+html, body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  background: #222;
+  color: #eee;
+  font-family: system-ui, sans-serif;
+}
+#status {
+  margin: 0;
+  padding: 8px;
+  text-align: center;
+}
+#status:empty {
+  display: none;
+}
+#keyboard {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  grid-template-rows: repeat(7, 1fr);
+  gap: 2px;
+  padding: 2px;
+}
+#keyboard button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: #f4f4f4;
+  color: #222;
+  font: inherit;
+  font-size: min(12px, 3vw);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#keyboard button.black {
+  background: #444;
+  color: #eee;
+}
+#keyboard button.pressed {
+  background: #1f7a70;
+  color: #fff;
+}
+#start {
+  position: fixed;
+  inset: 0;
+  border: 0;
+  background: #222;
+  color: #eee;
+  font: inherit;
+  font-size: 24px;
+}
+</style>
+</head>
+<body>
+<p id="status" role="status"></p>
+<div id="keyboard"></div>
+<button id="start" disabled>Preparing sounds…<noscript> This piano needs JavaScript, which is turned off.</noscript></button>
+<script>
+"use strict";
+
+// Settings.
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const TOP_OCTAVE = 7;
+const BOTTOM_OCTAVE = 1;
+const SAMPLES_PER_SECOND = 44100;
+const NOTE_SECONDS = 1;
+const LOUDNESS = 0.3;
+const PLAYER_COUNT = 32;
+
+// Parts of the page, and lists the program fills in.
+const statusLine = document.getElementById("status");
+const keyboard = document.getElementById("keyboard");
+const startButton = document.getElementById("start");
+const keys = [];
+const players = [];
+
+// The pitch of a note, in vibrations per second (hertz).
+function frequencyOf(octave, noteIndex) {
+  const stepsFromA4 = (octave - 4) * 12 + (noteIndex - 9);
+  return 440 * Math.pow(2, stepsFromA4 / 12);
+}
+
+// The sound's value at one moment: a triangle wave that fades in, dies away, and fades out.
+function sampleAt(frequency, time) {
+  const phase = (frequency * time + 0.25) % 1;
+  const wave = 1 - 4 * Math.abs(phase - 0.5);
+  const fade = Math.min(time / 0.005, 1, (NOTE_SECONDS - time) / 0.05);
+  return LOUDNESS * wave * fade * Math.exp(-3 * time);
+}
+
+// A complete WAV sound file for one note, built byte by byte.
+function makeWav(frequency) {
+  const sampleCount = Math.round(SAMPLES_PER_SECOND * NOTE_SECONDS);
+  const file = new DataView(new ArrayBuffer(44 + 2 * sampleCount));
+  writeText(file, 0, "RIFF");
+  file.setUint32(4, 36 + 2 * sampleCount, true);
+  writeText(file, 8, "WAVE");
+  writeText(file, 12, "fmt ");
+  file.setUint32(16, 16, true);
+  file.setUint16(20, 1, true);
+  file.setUint16(22, 1, true);
+  file.setUint32(24, SAMPLES_PER_SECOND, true);
+  file.setUint32(28, 2 * SAMPLES_PER_SECOND, true);
+  file.setUint16(32, 2, true);
+  file.setUint16(34, 16, true);
+  writeText(file, 36, "data");
+  file.setUint32(40, 2 * sampleCount, true);
+  for (let i = 0; i < sampleCount; i++) {
+    const value = sampleAt(frequency, i / SAMPLES_PER_SECOND);
+    file.setInt16(44 + 2 * i, Math.round(32767 * value), true);
+  }
+  return file.buffer;
+}
+
+function writeText(file, position, text) {
+  for (let i = 0; i < text.length; i++) {
+    file.setUint8(position + i, text.charCodeAt(i));
+  }
+}
+
+// A private, in-memory address for a note's sound file.
+function soundUrl(frequency) {
+  const wav = new Blob([makeWav(frequency)], { type: "audio/wav" });
+  return URL.createObjectURL(wav);
+}
+
+// Reuse the player that already holds this sound, or the one unused for longest.
+function playerFor(url) {
+  let player = players.find(function (candidate) {
+    return candidate.src === url;
+  });
+  if (player === undefined) {
+    player = players[0];
+    player.src = url;
+  }
+  players.splice(players.indexOf(player), 1);
+  players.push(player);
+  return player;
+}
+
+function play(key) {
+  const player = playerFor(key.soundUrl);
+  player.currentTime = 0;
+  return player.play();
+}
+
+function report(error) {
+  if (error.name !== "AbortError") {
+    statusLine.textContent = "Sound problem: " + error.name + ". " + error.message;
+  }
+}
+
+// Sound starts on press. If the browser refuses, it plays when the finger lifts.
+function press(key) {
+  key.button.classList.add("pressed");
+  key.retryOnRelease = false;
+  play(key).catch(function (error) {
+    if (error.name === "NotAllowedError") {
+      key.retryOnRelease = true;
+    } else {
+      report(error);
+    }
+  });
+}
+
+function release(key, playIfRefused) {
+  key.button.classList.remove("pressed");
+  if (playIfRefused && key.retryOnRelease) {
+    play(key).catch(report);
+  }
+  key.retryOnRelease = false;
+}
+
+function isPlayKey(event) {
+  return event.key === "Enter" || event.key === " ";
+}
+
+function addKey(octave, noteIndex) {
+  const name = NOTE_NAMES[noteIndex];
+  const key = {
+    button: document.createElement("button"),
+    frequency: frequencyOf(octave, noteIndex),
+    soundUrl: "",
+    retryOnRelease: false
+  };
+  key.button.textContent = name + octave;
+  if (name.endsWith("#")) {
+    key.button.classList.add("black");
+  }
+  key.button.addEventListener("pointerdown", function () {
+    press(key);
+  });
+  key.button.addEventListener("pointerup", function () {
+    release(key, true);
+  });
+  key.button.addEventListener("pointercancel", function () {
+    release(key, false);
+  });
+  key.button.addEventListener("pointerleave", function () {
+    release(key, false);
+  });
+  key.button.addEventListener("keydown", function (event) {
+    if (isPlayKey(event) && !event.repeat) {
+      event.preventDefault();
+      press(key);
+    }
+  });
+  key.button.addEventListener("keyup", function (event) {
+    if (isPlayKey(event)) {
+      release(key, true);
+    }
+  });
+  keyboard.appendChild(key.button);
+  keys.push(key);
+}
+
+function prepareSounds() {
+  try {
+    for (const key of keys) {
+      key.soundUrl = soundUrl(key.frequency);
+    }
+    startButton.textContent = "Tap to start";
+    startButton.disabled = false;
+  } catch (error) {
+    startButton.textContent = "This browser cannot make the sounds: " + error.name;
+  }
+}
+
+// The start tap is a deliberate action, so the browser lets every player make sound from now on.
+function start() {
+  const silence = soundUrl(0);
+  for (let i = 0; i < PLAYER_COUNT; i++) {
+    const player = new Audio(silence);
+    player.play().catch(report);
+    players.push(player);
+  }
+  startButton.remove();
+}
+
+for (let octave = TOP_OCTAVE; octave >= BOTTOM_OCTAVE; octave--) {
+  for (let noteIndex = 0; noteIndex < NOTE_NAMES.length; noteIndex++) {
+    addKey(octave, noteIndex);
+  }
+}
+startButton.addEventListener("click", start);
+setTimeout(prepareSounds, 50);
+</script>
+</body>
+</html>
