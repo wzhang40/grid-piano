@@ -4,22 +4,25 @@
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import * as playwright from "playwright";
-import { PAGE_PATH, parseWav, measurePitch, centsBetween } from "./helpers.mjs";
+import { PAGE_PATH, SOUNDS_PATH, parseWav, measurePitch, centsBetween } from "./helpers.mjs";
 
 const ENGINES = (process.env.ENGINES || "chromium,firefox,webkit").split(",");
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FILE_URL = pathToFileURL(PAGE_PATH).href;
 
-// A small local web server that serves only the piano and remembers every request.
+// A small local web server that serves only the piano and its sound files, and remembers every request.
 const serverRequests = [];
 const server = http.createServer((request, response) => {
   serverRequests.push(request.url);
   if (request.url === "/") {
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     response.end(readFileSync(PAGE_PATH));
+  } else if (/^\/sounds\/[A-Za-z0-9]+\.m4a$/.test(request.url) && existsSync(SOUNDS_PATH + request.url.slice(8))) {
+    response.writeHead(200, { "Content-Type": "audio/mp4" });
+    response.end(readFileSync(SOUNDS_PATH + request.url.slice(8)));
   } else {
     response.writeHead(404);
     response.end();
@@ -62,7 +65,7 @@ async function openPiano(browser, url, contextOptions = {}, extraScript = null) 
     const RealAudio = window.Audio;
     window.audioPlayersMade = 0;
     window.Audio = function (...args) {
-      window.audioPlayersMade++;
+      if (args.length > 0) window.audioPlayersMade++;
       return new RealAudio(...args);
     };
   });
@@ -236,14 +239,67 @@ for (const engine of ENGINES) {
       await opened.context.close();
     });
 
-    test("a sound the browser cannot play is reported in the message line", async () => {
-      const opened = await openPiano(browser, FILE_URL);
+    test("a sound file the browser cannot play is reported in the message line", async () => {
+      const opened = await openPiano(browser, HTTP_URL);
       await opened.page.click("#start");
       await opened.page.evaluate(() => {
-        players[0].src = URL.createObjectURL(new Blob(["this is not a sound file"], { type: "audio/wav" }));
+        players[0].src = new URL("sounds/missing.m4a", document.baseURI).href;
       });
       await opened.page.waitForFunction(() => document.getElementById("status").textContent !== "", null, { timeout: 5000 });
       assert.match(await opened.page.textContent("#status"), /^Sound problem: MediaError \d/);
+      await opened.context.close();
+    });
+
+    // Safari in Lockdown Mode accepts only certain sound formats, and WAV is not one of them
+    // (WebKit: MediaContainerTypesAllowedInLockdownMode). These tests imitate that.
+    function refuseWav() {
+      const realCanPlayType = HTMLMediaElement.prototype.canPlayType;
+      HTMLMediaElement.prototype.canPlayType = function (type) {
+        return /wav/i.test(type) ? "" : realCanPlayType.call(this, type);
+      };
+    }
+    function breakGeneratedWav() {
+      const realCreate = URL.createObjectURL;
+      URL.createObjectURL = (blob) => realCreate(blob.type === "audio/wav" ? new Blob(["not a sound"], { type: "audio/wav" }) : blob);
+    }
+    async function skipUnlessAac(t, opened) {
+      const canPlayAac = await opened.page.evaluate(() => new Audio().canPlayType('audio/mp4; codecs="mp4a.40.2"') !== "");
+      if (!canPlayAac) t.skip("this browser cannot play AAC at all, so it never needs the copies");
+      return canPlayAac;
+    }
+    async function pressEveryKeyExpectingFiles(opened) {
+      for (const key of await keyCentres(opened.page)) {
+        await opened.page.mouse.move(key.x, key.y);
+        await opened.page.mouse.down();
+        await waitUntilPlaying(opened.page, key.label);
+        const src = await opened.page.evaluate((label) => players.find((p) => p.src === keys.find((k) => k.button.textContent === label).soundUrl).src, key.label);
+        assert.ok(src.endsWith(`/sounds/${key.label.replace("#", "s")}.m4a`), `${key.label} played ${src}`);
+        await opened.page.mouse.up();
+      }
+    }
+
+    for (const [how, getUrl] of [["opened as a file", () => FILE_URL], ["served over HTTP", () => HTTP_URL]]) {
+      test(`${how}: a browser that refuses WAV, like Safari in Lockdown Mode, plays the AAC copies`, async (t) => {
+        const opened = await openPiano(browser, getUrl(), {}, refuseWav);
+        if (await skipUnlessAac(t, opened)) {
+          assert.equal(await opened.page.evaluate(() => useFiles), true);
+          await opened.page.click("#start");
+          await pressEveryKeyExpectingFiles(opened);
+          await checkNoProblems(opened);
+        }
+        await opened.context.close();
+      });
+    }
+
+    test("a browser that accepts WAV but then fails to play the generated sounds switches to the AAC copies", async (t) => {
+      const opened = await openPiano(browser, HTTP_URL, {}, breakGeneratedWav);
+      if (await skipUnlessAac(t, opened)) {
+        assert.equal(await opened.page.evaluate(() => useFiles), false, "starts with generated WAV");
+        await opened.page.click("#start");
+        await opened.page.waitForFunction(() => useFiles === true, null, { timeout: 5000 });
+        await pressEveryKeyExpectingFiles(opened);
+        await checkNoProblems(opened);
+      }
       await opened.context.close();
     });
 
@@ -282,6 +338,35 @@ for (const engine of ENGINES) {
         for (const sound of sounds) {
           const { samples, header } = parseWav(Buffer.from(sound.base64, "base64"));
           const cents = centsBetween(measurePitch(samples, header.sampleRate), expectedFrequency(sound.label));
+          assert.ok(Math.abs(cents) < 1, `${sound.label}: ${cents} cents off`);
+        }
+        await opened.context.close();
+      });
+
+      test("each AAC copy, decoded by the browser, has the pitch its file name says", async () => {
+        const opened = await openPiano(browser, HTTP_URL, { bypassCSP: true });
+        const sounds = await opened.page.evaluate(async () => {
+          const result = [];
+          for (const label of [...keys.map((k) => k.button.textContent), "silence"]) {
+            const response = await fetch(new URL("sounds/" + label.replace("#", "s") + ".m4a", document.baseURI));
+            const decoded = await new OfflineAudioContext(1, 44100, 44100).decodeAudioData(await response.arrayBuffer());
+            const samples = Int16Array.from(decoded.getChannelData(0), (v) => Math.round(v * 32767));
+            const bytes = new Uint8Array(samples.buffer);
+            let text = "";
+            for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+            result.push({ label, base64: btoa(text) });
+          }
+          return result;
+        });
+        assert.equal(sounds.length, 85);
+        for (const sound of sounds) {
+          const raw = Buffer.from(sound.base64, "base64");
+          const samples = new Int16Array(raw.buffer, raw.byteOffset, raw.length / 2);
+          if (sound.label === "silence") {
+            assert.ok(samples.every((v) => Math.abs(v) <= 1), "silence is silent");
+            continue;
+          }
+          const cents = centsBetween(measurePitch(samples, 44100), expectedFrequency(sound.label));
           assert.ok(Math.abs(cents) < 1, `${sound.label}: ${cents} cents off`);
         }
         await opened.context.close();

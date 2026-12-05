@@ -13,7 +13,7 @@ test("the security policy is exactly the intended one", () => {
     "default-src 'none'",
     `script-src ${fingerprint(script)}`,
     `style-src ${fingerprint(style)}`,
-    "media-src blob:",
+    "media-src blob: 'self'",
     "img-src data:",
     "base-uri 'none'",
     "form-action 'none'",

@@ -2,8 +2,8 @@
 
 A piano with 84 keys arranged in a 12 × 7 grid, in a single small web page. Open it in a modern browser and play with a mouse, your fingers or a computer keyboard.
 
-- **One file.** `index.html` is 269 lines (7 KB), and it is the whole piano. It installs nothing, sets no cookies, does no tracking, and uses no network once loaded.
-- **Makes its own sound.** The page calculates plain WAV audio itself. It does not use the Web Audio API or MP3 files, which Apple's Lockdown Mode switches off.
+- **One file, plus a backup.** `index.html` is 292 lines (8 KB), and on a computer it is the whole piano. It installs nothing, sets no cookies and does no tracking. It uses no network once loaded, except in Safari with Lockdown Mode (see the next point).
+- **Makes its own sound.** The page calculates plain WAV audio itself, so it doesn't need the Web Audio API, which Apple's Lockdown Mode switches off. Lockdown Mode also refuses WAV, so the `sounds` folder holds AAC copies of the same notes, made from the page's own WAV output. Safari in Lockdown Mode downloads each copy the first time that note is played.
 - **Explained line by line.** [EXPLAINED.md](EXPLAINED.md) walks through every line for readers with no background in programming or music, with links to the official standards. A test fails if any line is missing from the guide.
 - **Public domain.** See [LICENSE](LICENSE) (the Unlicense).
 
@@ -27,7 +27,7 @@ First tap **Tap to start**. Then:
 | Firefox, and Safari's engine (WebKit) | Works | Works (open the downloaded file) | Tested automatically by the GitHub workflow on every change: 13 browser checks each. These are Linux versions, not Safari on a real Apple device. |
 | Edge, Opera, Brave and other Chrome-based browsers | Expected | Expected | Same engine as Chrome, but not tested separately |
 | iPhone / iPad, Safari | Expected | **Not possible**: iOS won't open a downloaded HTML file in Safari | Needs a test on a real device ([checklist](DEVICE-CHECKLIST.md)) |
-| iPhone / iPad with **Lockdown Mode** | Expected, **not proven** | **Not possible** (see above; Lockdown Mode also appears to turn off the feature offline web apps rely on) | Needs a test on a real device |
+| iPhone / iPad with **Lockdown Mode** | Expected, using the AAC copies: **not yet confirmed** | **Not possible** (see above; Lockdown Mode also appears to turn off the feature offline web apps rely on) | First test (5 December 2026): WAV refused (MediaError 4), which led to the AAC copies. Needs a second test on the device. |
 | Android, Chrome or Firefox | Expected | To be tested (open the file from the Files app) | Needs a test on a real device |
 | Mac, Safari (including Lockdown Mode) | Expected | Expected | Needs a test on a real device |
 
@@ -35,7 +35,7 @@ On iPhone and iPad, the closest thing to offline use: load the page while online
 
 ## Known limits
 
-- **Lockdown Mode is not proven.** Apple doesn't publish a full list of what Lockdown Mode blocks, and testing needs a real device. If no sound plays, the line at the top of the page shows the browser's error, such as "Sound problem: MediaError 4"; please report it. As a last resort, Apple lets you turn Lockdown Mode off for a single website in Safari's page menu. That lowers protection for that site, so it is your choice.
+- **Lockdown Mode is not yet confirmed.** In Lockdown Mode, Safari plays only the sound formats on a list in WebKit, its engine: [`MediaContainerTypesAllowedInLockdownMode`](https://github.com/WebKit/WebKit/blob/main/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml). The list includes AAC and MP3, but not WAV, so the piano uses its AAC copies there. Each note's copy is downloaded the first time it is played, so a key's first note may start a moment late. If no sound plays, the line at the top of the page shows the browser's error; please report it. As a last resort, Apple lets you turn Lockdown Mode off for a single website in Safari's page menu. That lowers protection for that site, so it is your choice.
 - **Chords on iPhone may not work.** iOS has a long-standing rule against several media players sounding at once. It may let the piano play only one note at a time. This needs testing.
 - **Low notes are quiet on phone speakers.** The bottom row starts at 33 Hz, below what small speakers can produce. You hear the pitch through the note's overtones, but quietly. Headphones help.
 - **A key's first note may wait for the finger to lift**, on a browser stricter than the HTML standard requires. This is a deliberate safety net ([EXPLAINED.md, section 1.6](EXPLAINED.md#16-why-there-is-a-tap-to-start-screen-and-why-a-note-may-wait-for-your-finger-to-lift)).
@@ -60,7 +60,7 @@ GitHub's menus change from time to time, so the names below may differ slightly.
 The SHA-256 fingerprint of `index.html` version 1.0.0 is:
 
 ```
-ceb0ee02ffa706e6161bf9a18c814f03316ce6d6d7dbd7a658a3b89fb5db13cd
+3fc42e038b825c4aa5b8f99c1123ba65c0d55b7a8573965110947ad30991f29c
 ```
 
 Calculate the fingerprint of your copy and compare:
@@ -75,8 +75,8 @@ If you change `index.html`, its fingerprint changes. Publish the new value with 
 
 | Command | What it checks | Needs |
 |---|---|---|
-| `npm test` | 16 checks: the pitch of all 84 notes against a published tuning table; the WAV file layout; that sounds start and end silently; the measured pitch of every generated sound (within 1/100 of a semitone); the exact security policy and its fingerprints; no outside resources or risky features; that EXPLAINED.md contains every line | Node.js only; nothing to download |
-| `npm install`, `npx playwright install`, `npm run test:browser` | 21 checks in a real browser (13 of them also in Firefox and WebKit): as a downloaded file and from a web server; layout at 5 screen sizes; every key playing its own note; touch, multi-touch, interrupted touches and keyboard; no network requests, errors or policy violations; injected code blocked; unplayable sounds reported on screen; 1,000 rapid presses; never more than 32 players; the strictest possible sound rule (simulated); timing with JavaScript's speed-up compiler off, as in Lockdown Mode | Playwright, a test-only tool, and its browsers |
+| `npm test` | 17 checks: the pitch of all 84 notes against a published tuning table; the WAV file layout; that sounds start and end silently; the measured pitch of every generated sound (within 1/100 of a semitone); that every AAC copy exists; the exact security policy and its fingerprints; no outside resources or risky features; that EXPLAINED.md contains every line | Node.js only; nothing to download |
+| `npm install`, `npx playwright install`, `npm run test:browser` | 25 checks in a real browser (16 of them also in Firefox and WebKit): as a downloaded file and from a web server; layout at 5 screen sizes; every key playing its own note; touch, multi-touch, interrupted touches and keyboard; no network requests, errors or policy violations; injected code blocked; unplayable sounds reported on screen; WAV refused as in Lockdown Mode, and every key then playing its AAC copy; the pitch of every AAC copy; 1,000 rapid presses; never more than 32 players; the strictest possible sound rule (simulated); timing with JavaScript's speed-up compiler off, as in Lockdown Mode | Playwright, a test-only tool, and its browsers |
 
 Results so far (5 December 2026):
 
@@ -94,6 +94,8 @@ Results so far (5 December 2026):
 | `EXPLAINED.md` | Every line explained for beginners, with links to the standards |
 | `SECURITY.md` | What the page protects against, what it can't, and how to report a problem |
 | `DEVICE-CHECKLIST.md` | Step-by-step checks for real phones, tablets and computers |
+| `sounds/` | AAC copies of all 84 notes, plus silence, for browsers that refuse WAV (Safari in Lockdown Mode). Named like `Cs4.m4a` for C#4. |
+| `tools/make-sounds.mjs` | Remakes the AAC copies from the page's own WAV sounds; needs ffmpeg |
 | `tests/` | The automated checks |
 | `package.json`, `package-lock.json` | List the one test-only tool (Playwright) at an exact version. The piano itself has no dependencies. |
 | `.github/workflows/test.yml` | Runs the tests on GitHub after every change |

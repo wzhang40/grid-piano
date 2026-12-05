@@ -1,7 +1,8 @@
 // Checks the maths and the WAV files. Needs only Node.js: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadProgram, parseWav, measurePitch, centsBetween, REFERENCE_FREQUENCIES } from "./helpers.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { loadProgram, parseWav, measurePitch, centsBetween, REFERENCE_FREQUENCIES, SOUNDS_PATH } from "./helpers.mjs";
 
 const run = loadProgram();
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -75,6 +76,16 @@ test("every sound starts and ends in silence (no clicks)", () => {
 test("a 0 Hz note is complete silence (used to unlock the players)", () => {
   const { samples } = parseWav(run("makeWav(0)"));
   assert.ok(samples.every((value) => value === 0));
+});
+
+test("every key, and the silence, has a ready-made AAC copy in an MP4 file", () => {
+  for (const name of [...allNotes.map((note) => note.label.replace("#", "s")), "silence"]) {
+    const path = SOUNDS_PATH + name + ".m4a";
+    assert.ok(existsSync(path), `sounds/${name}.m4a is missing; run: node tools/make-sounds.mjs`);
+    const bytes = readFileSync(path);
+    assert.equal(bytes.toString("latin1", 4, 8), "ftyp", `sounds/${name}.m4a is not an MP4 file`);
+    assert.ok(bytes.length > 500 && bytes.length < 20000, `sounds/${name}.m4a has an unexpected size`);
+  }
 });
 
 test("the measured pitch of every key's sound is within 1 cent of its note", () => {

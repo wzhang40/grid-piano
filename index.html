@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-N7sKtzGc1ho8SBBPBhKpsjWXgCtJIGs7zEWCxCuJuuY='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PvEdmd/VsRE28Lt1Lpmm/1iMoLdAXk4hjkU5cJBlFww='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob: 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>12 × 7 Piano</title>
 <link rel="icon" href="data:,">
@@ -91,6 +91,9 @@ const startButton = document.getElementById("start");
 const keys = [];
 const players = [];
 
+// Browsers that refuse WAV files, such as Safari in Lockdown Mode, play ready-made AAC copies instead.
+let useFiles = new Audio().canPlayType("audio/wav") === "";
+
 // The pitch of a note, in vibrations per second (hertz).
 function frequencyOf(octave, noteIndex) {
   const stepsFromA4 = (octave - 4) * 12 + (noteIndex - 9);
@@ -139,6 +142,18 @@ function writeText(file, position, text) {
 function soundUrl(frequency) {
   const wav = new Blob([makeWav(frequency)], { type: "audio/wav" });
   return URL.createObjectURL(wav);
+}
+
+// The address of a ready-made copy, such as "sounds/Cs4.m4a" for C#4.
+function fileUrl(name) {
+  return new URL("sounds/" + name.replace("#", "s") + ".m4a", document.baseURI).href;
+}
+
+function switchToFiles() {
+  useFiles = true;
+  for (const key of keys) {
+    key.soundUrl = fileUrl(key.button.textContent);
+  }
 }
 
 // Reuse the player that already holds this sound, or the one unused for longest.
@@ -233,8 +248,12 @@ function addKey(octave, noteIndex) {
 
 function prepareSounds() {
   try {
-    for (const key of keys) {
-      key.soundUrl = soundUrl(key.frequency);
+    if (useFiles) {
+      switchToFiles();
+    } else {
+      for (const key of keys) {
+        key.soundUrl = soundUrl(key.frequency);
+      }
     }
     startButton.textContent = "Tap to start";
     startButton.disabled = false;
@@ -245,13 +264,17 @@ function prepareSounds() {
 
 // The start tap is a deliberate action, so the browser lets every player make sound from now on.
 function start() {
-  const silence = soundUrl(0);
+  const silence = useFiles ? fileUrl("silence") : soundUrl(0);
   for (let i = 0; i < PLAYER_COUNT; i++) {
     const player = new Audio(silence);
     player.addEventListener("error", function () {
-      report({ name: "MediaError " + player.error.code, message: player.error.message });
+      if (player.error.code === 4 && player.src.startsWith("blob:")) {
+        switchToFiles();
+      } else {
+        report({ name: "MediaError " + player.error.code, message: player.error.message });
+      }
     });
-    player.play().catch(report);
+    player.play().catch(function () {});
     players.push(player);
   }
   startButton.remove();
