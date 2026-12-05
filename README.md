@@ -2,7 +2,7 @@
 
 A piano with 84 keys arranged in a 12 × 7 grid, in a single small web page. Open it in a modern browser and play with a mouse, your fingers or a computer keyboard.
 
-- **One file.** `index.html` is 266 lines (7 KB), and it is the whole piano. It installs nothing, sets no cookies, does no tracking, and uses no network once loaded.
+- **One file.** `index.html` is 269 lines (7 KB), and it is the whole piano. It installs nothing, sets no cookies, does no tracking, and uses no network once loaded.
 - **Makes its own sound.** The page calculates plain WAV audio itself. It does not use the Web Audio API or MP3 files, which Apple's Lockdown Mode switches off.
 - **Explained line by line.** [EXPLAINED.md](EXPLAINED.md) walks through every line for readers with no background in programming or music, with links to the official standards. A test fails if any line is missing from the guide.
 - **Public domain.** See [LICENSE](LICENSE) (the Unlicense).
@@ -23,8 +23,8 @@ First tap **Tap to start**. Then:
 
 | Device and browser | Online | Offline | How we know |
 |---|---|---|---|
-| Chrome on a computer | Works | Works (open the downloaded file) | Tested automatically: 20 browser checks |
-| Firefox, and Safari's engine (WebKit) | Expected | Expected | The GitHub workflow tests these on every change. **It has not run yet**; its first run is the real test. |
+| Chrome on a computer | Works | Works (open the downloaded file) | Tested automatically: 21 browser checks |
+| Firefox, and Safari's engine (WebKit) | Works | Works (open the downloaded file) | Tested automatically by the GitHub workflow on every change: 13 browser checks each. These are Linux versions, not Safari on a real Apple device. |
 | Edge, Opera, Brave and other Chrome-based browsers | Expected | Expected | Same engine as Chrome, but not tested separately |
 | iPhone / iPad, Safari | Expected | **Not possible**: iOS won't open a downloaded HTML file in Safari | Needs a test on a real device ([checklist](DEVICE-CHECKLIST.md)) |
 | iPhone / iPad with **Lockdown Mode** | Expected, **not proven** | **Not possible** (see above; Lockdown Mode also appears to turn off the feature offline web apps rely on) | Needs a test on a real device |
@@ -35,7 +35,7 @@ On iPhone and iPad, the closest thing to offline use: load the page while online
 
 ## Known limits
 
-- **Lockdown Mode is not proven.** Apple doesn't publish a full list of what Lockdown Mode blocks, and testing needs a real device. If no sound plays, the line at the top of the page shows the browser's error name; please report it. As a last resort, Apple lets you turn Lockdown Mode off for a single website in Safari's page menu. That lowers protection for that site, so it is your choice.
+- **Lockdown Mode is not proven.** Apple doesn't publish a full list of what Lockdown Mode blocks, and testing needs a real device. If no sound plays, the line at the top of the page shows the browser's error, such as "Sound problem: MediaError 4"; please report it. As a last resort, Apple lets you turn Lockdown Mode off for a single website in Safari's page menu. That lowers protection for that site, so it is your choice.
 - **Chords on iPhone may not work.** iOS has a long-standing rule against several media players sounding at once. It may let the piano play only one note at a time. This needs testing.
 - **Low notes are quiet on phone speakers.** The bottom row starts at 33 Hz, below what small speakers can produce. You hear the pitch through the note's overtones, but quietly. Headphones help.
 - **A key's first note may wait for the finger to lift**, on a browser stricter than the HTML standard requires. This is a deliberate safety net ([EXPLAINED.md, section 1.6](EXPLAINED.md#16-why-there-is-a-tap-to-start-screen-and-why-a-note-may-wait-for-your-finger-to-lift)).
@@ -60,7 +60,7 @@ GitHub's menus change from time to time, so the names below may differ slightly.
 The SHA-256 fingerprint of `index.html` version 1.0.0 is:
 
 ```
-471e0926d640c3ac10c1a6b3ed8813043e87b8849273810da2bc6f1e7cb3f1ce
+ceb0ee02ffa706e6161bf9a18c814f03316ce6d6d7dbd7a658a3b89fb5db13cd
 ```
 
 Calculate the fingerprint of your copy and compare:
@@ -76,15 +76,15 @@ If you change `index.html`, its fingerprint changes. Publish the new value with 
 | Command | What it checks | Needs |
 |---|---|---|
 | `npm test` | 16 checks: the pitch of all 84 notes against a published tuning table; the WAV file layout; that sounds start and end silently; the measured pitch of every generated sound (within 1/100 of a semitone); the exact security policy and its fingerprints; no outside resources or risky features; that EXPLAINED.md contains every line | Node.js only; nothing to download |
-| `npm install`, `npx playwright install`, `npm run test:browser` | 20 checks in a real browser: as a downloaded file and from a web server; layout at 5 screen sizes; every key playing its own note; touch, multi-touch, interrupted touches and keyboard; no network requests, errors or policy violations; injected code blocked; 1,000 rapid presses; never more than 32 players; the strictest possible sound rule (simulated); timing with JavaScript's speed-up compiler off, as in Lockdown Mode | Playwright, a test-only tool, and its browsers |
+| `npm install`, `npx playwright install`, `npm run test:browser` | 21 checks in a real browser (13 of them also in Firefox and WebKit): as a downloaded file and from a web server; layout at 5 screen sizes; every key playing its own note; touch, multi-touch, interrupted touches and keyboard; no network requests, errors or policy violations; injected code blocked; unplayable sounds reported on screen; 1,000 rapid presses; never more than 32 players; the strictest possible sound rule (simulated); timing with JavaScript's speed-up compiler off, as in Lockdown Mode | Playwright, a test-only tool, and its browsers |
 
 Results so far (5 December 2026):
 
 - All 16 Node checks pass.
-- All 20 browser checks pass in Chromium 158.
+- All 21 browser checks pass in Chromium 158.
+- On GitHub, Firefox and WebKit pass all of their browser checks, given a silent virtual sound device: GitHub's computers have no sound card. Without one, Firefox reports every sound as unplayable (media error 3). That run showed the page wasn't displaying such errors, which it now does.
 - With the speed-up compiler off, preparing the sounds took about 1.1 seconds, against 0.2 seconds normally.
 - The WAV files were also read back by two separate tools, Python's `wave` module and `ffprobe`. Both recognised them as 16-bit, 44.1 kHz, mono PCM WAV with the correct pitch.
-- Firefox and WebKit couldn't be installed in the environment where this was built. They will be tested by the GitHub workflow.
 
 ## Files
 
