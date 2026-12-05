@@ -80,9 +80,11 @@ If you change `index.html`, its fingerprint changes. Publish the new value with 
 
 Results so far (5 December 2026):
 
-- All 16 Node checks pass.
-- All 21 browser checks pass in Chromium 158.
-- On GitHub, Firefox and WebKit pass all of their browser checks, given a silent virtual sound device: GitHub's computers have no sound card. Without one, Firefox reports every sound as unplayable (media error 3). That run showed the page wasn't displaying such errors, which it now does.
+- All 17 Node checks pass.
+- All 25 browser checks pass in Chromium, and on GitHub, Firefox and WebKit pass all 16 of theirs. This includes the imitation of Lockdown Mode, where WAV is refused and every key must play its AAC copy.
+- GitHub's computers have no sound card, so the workflow gives them a silent virtual one. Without it, Firefox reports every sound as unplayable (media error 3). That run also showed the page wasn't displaying such errors, which it now does.
+- An iPhone in Lockdown Mode refused the WAV sounds (MediaError 4), which led to the AAC copies. The copies haven't yet been tried on that iPhone.
+- Once, a WebKit run on GitHub froze partway through and was cancelled after 20 minutes; the next run passed without changes. Each browser test now has a 3-minute limit, and each job a 20-minute limit, so a freeze shows up as a failure. With `TEST_PROGRESS=1`, which the workflow sets, the log shows each key as it is pressed.
 - With the speed-up compiler off, preparing the sounds took about 1.1 seconds, against 0.2 seconds normally.
 - The WAV files were also read back by two separate tools, Python's `wave` module and `ffprobe`. Both recognised them as 16-bit, 44.1 kHz, mono PCM WAV with the correct pitch.
 
