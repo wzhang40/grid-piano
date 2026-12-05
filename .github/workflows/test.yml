@@ -23,6 +23,7 @@ jobs:
 
   browsers:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -46,3 +47,4 @@ jobs:
       - run: npm run test:browser
         env:
           ENGINES: ${{ matrix.engine }}
+          TEST_PROGRESS: 1

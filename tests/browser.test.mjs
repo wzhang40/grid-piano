@@ -35,6 +35,11 @@ before(async () => {
 });
 after(() => server.close());
 
+// With TEST_PROGRESS set, write each step as it happens, so a test that hangs shows where.
+function progress(message) {
+  if (process.env.TEST_PROGRESS) process.stderr.write(`  progress: ${message}\n`);
+}
+
 // The frequency a label such as "C#4" should have, worked out from the label alone.
 function expectedFrequency(label) {
   const octave = Number(label.slice(-1));
@@ -69,8 +74,10 @@ async function openPiano(browser, url, contextOptions = {}, extraScript = null) 
       return new RealAudio(...args);
     };
   });
+  progress(`opening ${url}`);
   await page.goto(url);
   await page.waitForFunction(() => !document.getElementById("start").disabled, null, { timeout: 60000 });
+  progress(`ready: ${await page.evaluate(() => `useFiles=${useFiles} wav=${JSON.stringify(new Audio().canPlayType("audio/wav"))} aac=${JSON.stringify(new Audio().canPlayType("audio/mp4"))}`)}`);
   return { context, page, problems, requests };
 }
 
@@ -152,8 +159,10 @@ for (const engine of ENGINES) {
 
       test(`${how}: every key plays its own sound when pressed with a mouse`, async () => {
         const opened = await openPiano(browser, getUrl());
+        progress("tap start");
         await opened.page.click("#start");
         for (const key of await keyCentres(opened.page)) {
+          progress(`press ${key.label}`);
           await opened.page.mouse.move(key.x, key.y);
           await opened.page.mouse.down();
           await waitUntilPlaying(opened.page, key.label);
@@ -269,6 +278,7 @@ for (const engine of ENGINES) {
     }
     async function pressEveryKeyExpectingFiles(opened) {
       for (const key of await keyCentres(opened.page)) {
+        progress(`press ${key.label} (expecting its AAC copy)`);
         await opened.page.mouse.move(key.x, key.y);
         await opened.page.mouse.down();
         await waitUntilPlaying(opened.page, key.label);
