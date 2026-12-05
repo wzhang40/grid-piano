@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-l138esCdNmnBOYV5Jp0Dp7ABOTzzNvAHKJciH7O3/1g='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-N7sKtzGc1ho8SBBPBhKpsjWXgCtJIGs7zEWCxCuJuuY='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>12 × 7 Piano</title>
 <link rel="icon" href="data:,">
@@ -248,6 +248,9 @@ function start() {
   const silence = soundUrl(0);
   for (let i = 0; i < PLAYER_COUNT; i++) {
     const player = new Audio(silence);
+    player.addEventListener("error", function () {
+      report({ name: "MediaError " + player.error.code, message: player.error.message });
+    });
     player.play().catch(report);
     players.push(player);
   }

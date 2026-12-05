@@ -100,8 +100,8 @@ What the page can't protect against:
 | 1–8 | Page information, including the security policy |
 | 9–70 | Appearance (CSS), then the end of the page information |
 | 71–74 | The visible parts: message line, keyboard area, start screen |
-| 75–264 | Behaviour (JavaScript): settings, sound, players, keys, start-up |
-| 265–266 | End of the page |
+| 75–267 | Behaviour (JavaScript): settings, sound, players, keys, start-up |
+| 268–269 | End of the page |
 
 ---
 
@@ -124,13 +124,13 @@ What the page can't protect against:
 ### Line 5: the security policy
 
 ```html
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-l138esCdNmnBOYV5Jp0Dp7ABOTzzNvAHKJciH7O3/1g='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-N7sKtzGc1ho8SBBPBhKpsjWXgCtJIGs7zEWCxCuJuuY='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 ```
 
 This line sets the page's Content Security Policy. It uses the `http-equiv` form of `<meta>`, which the HTML standard [allows for this purpose](https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy). The rules are separated by semicolons:
 
 - `default-src 'none'` — anything not allowed below is forbidden: images, fonts, network connections, frames, background workers and so on. [CSP: default-src](https://www.w3.org/TR/CSP3/#directive-default-src)
-- `script-src 'sha256-…'` — the only script allowed to run is one whose SHA-256 fingerprint is exactly this value, which is the script on lines 76–263. Any other script, including code smuggled into the page, is refused. [CSP: script-src](https://www.w3.org/TR/CSP3/#directive-script-src), [hash sources](https://www.w3.org/TR/CSP3/#grammardef-hash-source)
+- `script-src 'sha256-…'` — the only script allowed to run is one whose SHA-256 fingerprint is exactly this value, which is the script on lines 76–266. Any other script, including code smuggled into the page, is refused. [CSP: script-src](https://www.w3.org/TR/CSP3/#directive-script-src), [hash sources](https://www.w3.org/TR/CSP3/#grammardef-hash-source)
 - `style-src 'sha256-…'` — the same rule for the style on lines 10–68. [CSP: style-src](https://www.w3.org/TR/CSP3/#directive-style-src)
 - `media-src blob:` — sound may come only from `blob:` addresses. Only this page can create those, in its own memory (see line 141). [CSP: media-src](https://www.w3.org/TR/CSP3/#directive-media-src)
 - `img-src data:` — images may come only from `data:` addresses written into the page itself. The only one is the empty tab icon on line 8. [CSP: img-src](https://www.w3.org/TR/CSP3/#directive-img-src)
@@ -711,7 +711,7 @@ function prepareSounds() {
 - When all sounds are ready, the start button's text becomes "Tap to start", and `disabled = false` allows it to be pressed. [HTML: disabled](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#attr-fe-disabled)
 - If anything fails, for example a browser lacking a needed feature, the start button shows the error's name instead of failing silently.
 
-### Lines 246–256: the start tap
+### Lines 246–259: the start tap
 
 ```html
 // The start tap is a deliberate action, so the browser lets every player make sound from now on.
@@ -719,6 +719,9 @@ function start() {
   const silence = soundUrl(0);
   for (let i = 0; i < PLAYER_COUNT; i++) {
     const player = new Audio(silence);
+    player.addEventListener("error", function () {
+      report({ name: "MediaError " + player.error.code, message: player.error.message });
+    });
     player.play().catch(report);
     players.push(player);
   }
@@ -728,10 +731,12 @@ function start() {
 ```
 
 - `const silence = soundUrl(0);` makes a silent sound file (a 0 Hz "note" is silence; see line 102).
-- The loop runs 32 times. `new Audio(silence)` creates an audio player holding the silence, and `player.play().catch(report)` starts it. Because this happens during your tap, a deliberate action, even strict browsers mark the player as started by you. `players.push(player)` adds it to the list. [HTML: the Audio() constructor](https://html.spec.whatwg.org/multipage/media.html#dom-audio), [user activation](https://html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event)
+- The loop runs 32 times. `new Audio(silence)` creates an audio player holding the silence.
+- `player.addEventListener("error", …)` makes any later playback failure visible: it writes "Sound problem: MediaError" and the browser's error number into the message line. (1 = stopped, 2 = network, 3 = could not decode or play, 4 = format not supported.) Some failures, such as a device with no working sound output, arrive only this way and never through `play()`'s refusal. [HTML: MediaError codes](https://html.spec.whatwg.org/multipage/media.html#error-codes)
+- `player.play().catch(report)` starts it. Because this happens during your tap, a deliberate action, even strict browsers mark the player as started by you. `players.push(player)` adds it to the list. [HTML: the Audio() constructor](https://html.spec.whatwg.org/multipage/media.html#dom-audio), [user activation](https://html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event)
 - `startButton.remove();` takes the start screen away, uncovering the keys. [DOM: remove()](https://dom.spec.whatwg.org/#dom-childnode-remove)
 
-### Lines 257–263: getting going
+### Lines 260–266: getting going
 
 ```html
 for (let octave = TOP_OCTAVE; octave >= BOTTOM_OCTAVE; octave--) {
@@ -747,7 +752,7 @@ setTimeout(prepareSounds, 50);
 - `startButton.addEventListener("click", start);` runs `start` when the start button is clicked or tapped. A *click* happens when a press is completed, after the finger or mouse button comes up.
 - `setTimeout(prepareSounds, 50);` waits 50 milliseconds and then prepares the sounds. The short wait lets the browser show "Preparing sounds…" first. Preparing took about 0.2 seconds on the test computer, and about 1 second when JavaScript runs without its speed-up compiler, as it does in Lockdown Mode. [HTML: setTimeout](https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout)
 
-### Lines 264–266: the end
+### Lines 267–269: the end
 
 ```html
 </script>
