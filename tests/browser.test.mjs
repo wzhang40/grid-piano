@@ -88,11 +88,25 @@ async function keyState(page, label) {
 }
 
 async function waitUntilPlaying(page, label) {
-  await page.waitForFunction((label) => {
-    const key = keys.find((k) => k.button.textContent === label);
-    const player = players.find((p) => p.src === key.soundUrl);
-    return player && !player.paused && player.currentTime > 0;
-  }, label, { timeout: 5000 });
+  try {
+    await page.waitForFunction((label) => {
+      const key = keys.find((k) => k.button.textContent === label);
+      const player = players.find((p) => p.src === key.soundUrl);
+      return player && !player.paused && player.currentTime > 0;
+    }, label, { timeout: 5000 });
+  } catch (error) {
+    // Say exactly what state the player was in, so a failure can be diagnosed.
+    const state = await page.evaluate((label) => {
+      const key = keys.find((k) => k.button.textContent === label);
+      const player = players.find((p) => p.src === key.soundUrl);
+      if (!player) return "no player holds this key's sound";
+      return {
+        paused: player.paused, currentTime: player.currentTime, readyState: player.readyState,
+        networkState: player.networkState, error: player.error && player.error.code, duration: player.duration,
+      };
+    }, label);
+    throw new Error(`${label} did not start playing within 5 s: ${JSON.stringify(state)}`);
+  }
 }
 
 async function checkNoProblems(opened) {
