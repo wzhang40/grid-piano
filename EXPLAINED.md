@@ -59,7 +59,9 @@ A computer stores sound as a long list of measurements called *samples*, each sa
 
 When the page opens, it calculates 84 WAV files in memory, one per key, each at that key's exact pitch. It then plays them with the browser's basic audio player, the same one behind the `<audio>` tag.
 
-The more usual ways of making sound on a web page are the *Web Audio API* and MP3 files. Apple's Lockdown Mode switches both off. Uncompressed WAV through the basic player is the simplest kind of sound a web page can make.
+The more usual ways of making sound on a web page are the *Web Audio API* and compressed files. Lockdown Mode switches the Web Audio API off. It also limits Safari to a short list of sound formats. The list is a setting in WebKit, Safari's engine, called [`MediaContainerTypesAllowedInLockdownMode`](https://github.com/WebKit/WebKit/blob/main/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml). It includes MP4 audio (AAC) and MP3, but **not WAV**.
+
+So the piano carries a second copy of every note. The `sounds` folder holds 84 small AAC files, plus one of silence, made from the page's own WAV sounds by `tools/make-sounds.mjs`. A browser that refuses WAV, such as Safari in Lockdown Mode, plays those files instead. Every other browser keeps using the WAV sounds the page makes itself, so on a computer the single file `index.html` is still enough.
 
 The page keeps **32 audio players** and lends them to keys as needed, not one per key. Chrome on Android once limited a page to 40 media players. The limit was later raised, but staying well under it keeps the piano safe if it comes back.
 
@@ -75,14 +77,14 @@ Browsers don't let a page make sound until you have done something deliberate, s
 What the page doesn't do:
 
 - read anything you type;
-- connect to the internet after it has loaded;
+- connect to the internet after it has loaded, except to fetch its own sound files from the same website, in browsers that refuse WAV;
 - store anything on your device;
 - run code written by anyone else.
 
 **The Content Security Policy** (line 5) is a list of rules the page gives the browser about itself. The browser then enforces them, even against the page:
 
 - run only *this exact* script and *this exact* style;
-- play sound only from in-memory addresses that this page created;
+- play sound only from in-memory addresses that this page created, or from its own website;
 - load nothing else.
 
 "This exact" is enforced with a *fingerprint*, a SHA-256 hash: a 44-character summary calculated from the script's text. If even one character of the script changes, the fingerprint no longer matches, and the browser refuses to run it.
@@ -100,8 +102,8 @@ What the page can't protect against:
 | 1–8 | Page information, including the security policy |
 | 9–70 | Appearance (CSS), then the end of the page information |
 | 71–74 | The visible parts: message line, keyboard area, start screen |
-| 75–267 | Behaviour (JavaScript): settings, sound, players, keys, start-up |
-| 268–269 | End of the page |
+| 75–290 | Behaviour (JavaScript): settings, sound, players, keys, start-up |
+| 291–292 | End of the page |
 
 ---
 
@@ -124,15 +126,15 @@ What the page can't protect against:
 ### Line 5: the security policy
 
 ```html
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-N7sKtzGc1ho8SBBPBhKpsjWXgCtJIGs7zEWCxCuJuuY='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PvEdmd/VsRE28Lt1Lpmm/1iMoLdAXk4hjkU5cJBlFww='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob: 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 ```
 
 This line sets the page's Content Security Policy. It uses the `http-equiv` form of `<meta>`, which the HTML standard [allows for this purpose](https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy). The rules are separated by semicolons:
 
 - `default-src 'none'` — anything not allowed below is forbidden: images, fonts, network connections, frames, background workers and so on. [CSP: default-src](https://www.w3.org/TR/CSP3/#directive-default-src)
-- `script-src 'sha256-…'` — the only script allowed to run is one whose SHA-256 fingerprint is exactly this value, which is the script on lines 76–266. Any other script, including code smuggled into the page, is refused. [CSP: script-src](https://www.w3.org/TR/CSP3/#directive-script-src), [hash sources](https://www.w3.org/TR/CSP3/#grammardef-hash-source)
+- `script-src 'sha256-…'` — the only script allowed to run is one whose SHA-256 fingerprint is exactly this value, which is the script on lines 76–289. Any other script, including code smuggled into the page, is refused. [CSP: script-src](https://www.w3.org/TR/CSP3/#directive-script-src), [hash sources](https://www.w3.org/TR/CSP3/#grammardef-hash-source)
 - `style-src 'sha256-…'` — the same rule for the style on lines 10–68. [CSP: style-src](https://www.w3.org/TR/CSP3/#directive-style-src)
-- `media-src blob:` — sound may come only from `blob:` addresses. Only this page can create those, in its own memory (see line 141). [CSP: media-src](https://www.w3.org/TR/CSP3/#directive-media-src)
+- `media-src blob: 'self'` — sound may come only from `blob:` addresses, which only this page can create in its own memory (see line 144), or from the page's own website or folder (`'self'`), where the ready-made copies are kept. [CSP: media-src](https://www.w3.org/TR/CSP3/#directive-media-src), ['self'](https://www.w3.org/TR/CSP3/#grammardef-self)
 - `img-src data:` — images may come only from `data:` addresses written into the page itself. The only one is the empty tab icon on line 8. [CSP: img-src](https://www.w3.org/TR/CSP3/#directive-img-src)
 - `base-uri 'none'` — forbids a `<base>` tag, which could silently redirect addresses. [CSP: base-uri](https://www.w3.org/TR/CSP3/#directive-base-uri)
 - `form-action 'none'` — forbids sending a form anywhere. [CSP: form-action](https://www.w3.org/TR/CSP3/#directive-form-action)
@@ -275,8 +277,8 @@ body {
 }
 ```
 
-- `#keyboard button.black` selects keys that have the *class* `black`; the script adds that class to the sharps (line 205). The dark colours make them look like a piano's black keys. [Selectors: class selectors](https://www.w3.org/TR/selectors-4/#class-html)
-- `#keyboard button.pressed` selects a key while it is held down; the script adds and removes that class (lines 172 and 184). It turns teal (`#1f7a70`) with white text.
+- `#keyboard button.black` selects keys that have the *class* `black`; the script adds that class to the sharps (line 220). The dark colours make them look like a piano's black keys. [Selectors: class selectors](https://www.w3.org/TR/selectors-4/#class-html)
+- `#keyboard button.pressed` selects a key while it is held down; the script adds and removes that class (lines 187 and 199). It turns teal (`#1f7a70`) with white text.
 
 ### Lines 60–70: the start screen; end of the style and of the page information
 
@@ -368,7 +370,19 @@ const players = [];
 - `document.getElementById("status")` finds the element with that `id` on the page; the same goes for the keyboard area and the start button. [DOM: getElementById](https://dom.spec.whatwg.org/#dom-nonelementparentnode-getelementbyid)
 - `keys` and `players` start as empty lists (`[]`). The script fills them in.
 
-### Lines 94–99: the pitch of a note
+### Lines 94–96: WAV or ready-made copies?
+
+```html
+// Browsers that refuse WAV files, such as Safari in Lockdown Mode, play ready-made AAC copies instead.
+let useFiles = new Audio().canPlayType("audio/wav") === "";
+
+```
+
+- `let useFiles = …;` makes a true-or-false value called `useFiles`. `let` (unlike `const`) allows it to change later (line 153). [ECMAScript: let](https://tc39.es/ecma262/#sec-let-and-const-declarations)
+- `new Audio().canPlayType("audio/wav")` asks the browser whether it can play WAV files. It answers `"probably"`, `"maybe"` or `""` (no). Safari in Lockdown Mode answers `""`, because WAV isn't on its list. [HTML: canPlayType()](https://html.spec.whatwg.org/multipage/media.html#dom-navigator-canplaytype)
+- `=== ""` turns that answer into true ("this browser refuses WAV, so use the ready-made copies") or false ("make WAV sounds").
+
+### Lines 97–102: the pitch of a note
 
 ```html
 // The pitch of a note, in vibrations per second (hertz).
@@ -384,7 +398,7 @@ function frequencyOf(octave, noteIndex) {
 - `return 440 * Math.pow(2, stepsFromA4 / 12);` gives back the frequency from section 1.3. `Math.pow(2, x)` means 2 to the power x. For C4: 440 × 2^(−9/12) ≈ 261.63 Hz. [ECMAScript: Math.pow](https://tc39.es/ecma262/#sec-math.pow), [return](https://tc39.es/ecma262/#sec-return-statement)
 - `}` ends the function.
 
-### Lines 100–107: the shape of the sound
+### Lines 103–110: the shape of the sound
 
 ```html
 // The sound's value at one moment: a triangle wave that fades in, dies away, and fades out.
@@ -401,14 +415,14 @@ function sampleAt(frequency, time) {
 
 - `const phase = (frequency * time + 0.25) % 1;` says how far through the current back-and-forth movement the sound is, from 0 up to just under 1.
   - `% 1` keeps only the part after the decimal point (the remainder after dividing by 1).
-  - Adding 0.25 makes every note begin at silence. It also means a "note" of 0 Hz is silence, which line 248 uses.
+  - Adding 0.25 makes every note begin at silence. It also means a "note" of 0 Hz is silence, which line 267 uses.
 
   [ECMAScript: the % operator](https://tc39.es/ecma262/#sec-numeric-types-number-remainder)
 - `const wave = 1 - 4 * Math.abs(phase - 0.5);` turns the phase into a *triangle wave*. It rises in a straight line from −1 to +1 and falls back again: phase 0 gives −1, 0.25 gives 0, 0.5 gives +1, and 0.75 gives 0. A triangle wave contains overtones (higher multiples of the frequency), which makes low notes easier to hear on small phone speakers than a pure tone. `Math.abs` removes a minus sign. [ECMAScript: Math.abs](https://tc39.es/ecma262/#sec-math.abs)
 - `const fade = Math.min(time / 0.005, 1, (NOTE_SECONDS - time) / 0.05);` takes the smallest of three numbers (`Math.min`). The result rises from 0 to 1 over the first 5 milliseconds, stays at 1, then falls to 0 over the last 50 milliseconds. Starting and ending smoothly avoids clicks. [ECMAScript: Math.min](https://tc39.es/ecma262/#sec-math.min)
 - `return LOUDNESS * wave * fade * Math.exp(-3 * time);` multiplies everything together. `Math.exp(-3 * time)` dies away like a plucked string: after one second, about 5% of the starting loudness remains. [ECMAScript: Math.exp](https://tc39.es/ecma262/#sec-math.exp)
 
-### Lines 108–131: building a WAV file
+### Lines 111–134: building a WAV file
 
 ```html
 // A complete WAV sound file for one note, built byte by byte.
@@ -465,7 +479,7 @@ function makeWav(frequency) {
 - `file.setInt16(44 + 2 * i, Math.round(32767 * value), true);` stores the sample as a 16-bit whole number in its place after the header. [ECMAScript: DataView.prototype.setInt16](https://tc39.es/ecma262/#sec-dataview.prototype.setint16)
 - `return file.buffer;` gives back the finished bytes.
 
-### Lines 132–137: writing letters into the file
+### Lines 135–140: writing letters into the file
 
 ```html
 function writeText(file, position, text) {
@@ -478,7 +492,7 @@ function writeText(file, position, text) {
 
 `writeText` writes a word such as `"RIFF"` letter by letter. Each letter is stored as its character code, one byte each; for example, `"R"` is 82. `text.length` is the number of letters. [ECMAScript: String.prototype.charCodeAt](https://tc39.es/ecma262/#sec-string.prototype.charcodeat), [DataView.prototype.setUint8](https://tc39.es/ecma262/#sec-dataview.prototype.setuint8)
 
-### Lines 138–143: giving a sound file a private address
+### Lines 141–146: giving a sound file a private address
 
 ```html
 // A private, in-memory address for a note's sound file.
@@ -494,7 +508,30 @@ function soundUrl(frequency) {
 
 *Guide:* [MDN: URL.createObjectURL()](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static)
 
-### Lines 144–157: lending a player to a key
+### Lines 147–158: the addresses of the ready-made copies
+
+```html
+// The address of a ready-made copy, such as "sounds/Cs4.m4a" for C#4.
+function fileUrl(name) {
+  return new URL("sounds/" + name.replace("#", "s") + ".m4a", document.baseURI).href;
+}
+
+function switchToFiles() {
+  useFiles = true;
+  for (const key of keys) {
+    key.soundUrl = fileUrl(key.button.textContent);
+  }
+}
+
+```
+
+- `fileUrl(name)` gives the full address of a note's copy.
+  - `name.replace("#", "s")` turns "C#4" into "Cs4", because "#" has a special meaning in web addresses: it marks a place *within* a page. [ECMAScript: String.prototype.replace](https://tc39.es/ecma262/#sec-string.prototype.replace)
+  - `"sounds/" + … + ".m4a"` builds "sounds/Cs4.m4a".
+  - `new URL(…, document.baseURI).href` turns that into a full address, starting from the page's own location. Players always report their sound's address in full, so line 162 can compare the two exactly. [URL Standard: new URL()](https://url.spec.whatwg.org/#dom-url-url), [DOM: baseURI](https://dom.spec.whatwg.org/#dom-node-baseuri)
+- `switchToFiles()` sets `useFiles` to true and gives every key the address of its ready-made copy. It is used when the page starts in a browser that refuses WAV (line 252), and if a browser accepts WAV in principle but then fails to play the page's own WAV sounds (line 272).
+
+### Lines 159–172: lending a player to a key
 
 ```html
 // Reuse the player that already holds this sound, or the one unused for longest.
@@ -520,7 +557,7 @@ function playerFor(url) {
 - `player = players[0];` and `player.src = url;` take the first player in the list, the one used longest ago, and give it this sound. The player then loads the new sound.
 - `players.splice(players.indexOf(player), 1);` and `players.push(player);` move the player to the end of the list. So the list is always in order from least to most recently used. [ECMAScript: Array.prototype.splice](https://tc39.es/ecma262/#sec-array.prototype.splice), [indexOf](https://tc39.es/ecma262/#sec-array.prototype.indexof), [push](https://tc39.es/ecma262/#sec-array.prototype.push)
 
-### Lines 158–163: playing a key's note
+### Lines 173–178: playing a key's note
 
 ```html
 function play(key) {
@@ -536,7 +573,7 @@ function play(key) {
 
 *Guide:* [MDN: HTMLMediaElement.play()](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play)
 
-### Lines 164–169: showing a problem
+### Lines 179–184: showing a problem
 
 ```html
 function report(error) {
@@ -553,7 +590,7 @@ function report(error) {
 - `!==` means "is not equal to".
 - `textContent` sets plain text, which is never treated as code, so even a strange error message can't do any harm. [DOM: textContent](https://dom.spec.whatwg.org/#dom-node-textcontent)
 
-### Lines 170–182: pressing a key
+### Lines 185–197: pressing a key
 
 ```html
 // Sound starts on press. If the browser refuses, it plays when the finger lifts.
@@ -577,7 +614,7 @@ function press(key) {
 - If the refusal is `NotAllowedError`, meaning the browser wants a deliberate action first (section 1.6), the key remembers to try again when the finger lifts. The browser decides this [at the moment `play()` is called](https://html.spec.whatwg.org/multipage/media.html#allowed-to-play), so the answer is known before the finger can lift.
 - Any other refusal is shown with `report`.
 
-### Lines 183–190: releasing a key
+### Lines 198–205: releasing a key
 
 ```html
 function release(key, playIfRefused) {
@@ -594,7 +631,7 @@ function release(key, playIfRefused) {
 - `if (playIfRefused && key.retryOnRelease) {` means "if this is a real lift of the finger or key (`&&` means 'and'), and the press was refused". In that case `play(key)` tries again; a lift *is* a deliberate action under the HTML standard. Any further problem is shown with `report`.
 - `key.retryOnRelease = false;` clears the note-to-self in every case.
 
-### Lines 191–194: which keyboard keys play a note
+### Lines 206–209: which keyboard keys play a note
 
 ```html
 function isPlayKey(event) {
@@ -605,7 +642,7 @@ function isPlayKey(event) {
 
 `isPlayKey(event)` is true when the key pressed on a computer keyboard is Enter or the space bar (`" "`). `||` means "or". [UI Events: key](https://w3c.github.io/uievents/#dom-keyboardevent-key), [key values: Enter](https://www.w3.org/TR/uievents-key/#key-Enter), [space](https://www.w3.org/TR/uievents-key/#keys-whitespace)
 
-### Lines 195–206: making one key
+### Lines 210–221: making one key
 
 ```html
 function addKey(octave, noteIndex) {
@@ -626,12 +663,12 @@ function addKey(octave, noteIndex) {
 - `const key = { … };` groups four facts about the key into one *object* [ECMAScript: object literals](https://tc39.es/ecma262/#sec-object-initializer):
   - `button` — a new button made by `document.createElement("button")`, not yet on the page [DOM: createElement](https://dom.spec.whatwg.org/#dom-document-createelement);
   - `frequency` — its pitch, from `frequencyOf`;
-  - `soundUrl` — the address of its sound, filled in later by line 237;
-  - `retryOnRelease` — the note-to-self from line 176, starting as `false`.
+  - `soundUrl` — the address of its sound, filled in later by line 255, or by line 155 when the ready-made copies are used;
+  - `retryOnRelease` — the note-to-self from line 191, starting as `false`.
 - `key.button.textContent = name + octave;` writes the label, such as "C#4". `+` joins text.
 - `if (name.endsWith("#")) { key.button.classList.add("black"); }` gives sharps the dark colour. [ECMAScript: String.prototype.endsWith](https://tc39.es/ecma262/#sec-string.prototype.endswith)
 
-### Lines 207–218: reacting to mouse, finger and pen
+### Lines 222–233: reacting to mouse, finger and pen
 
 ```html
   key.button.addEventListener("pointerdown", function () {
@@ -655,7 +692,7 @@ function addKey(octave, noteIndex) {
 - `pointercancel` — the browser or the device took over the touch, for example for a system gesture or an incoming call. The key is released without retrying (`false`), so it can't stay stuck down. [pointercancel](https://w3c.github.io/pointerevents/#pointercancel)
 - `pointerleave` — the mouse moved off the key while held, or the finger has gone. The key is released without retrying. [pointerleave](https://w3c.github.io/pointerevents/#pointerleave)
 
-### Lines 219–229: reacting to a computer keyboard
+### Lines 234–244: reacting to a computer keyboard
 
 ```html
   key.button.addEventListener("keydown", function (event) {
@@ -677,7 +714,7 @@ These lines let people who use a keyboard instead of a mouse play the piano. The
 - `event.preventDefault();` stops the browser's own reaction, such as scrolling the page on Space. [DOM: preventDefault](https://dom.spec.whatwg.org/#dom-event-preventdefault)
 - `keyup` happens when the key comes back up, and releases the piano key. [UI Events: keyup](https://w3c.github.io/uievents/#event-type-keyup)
 
-### Lines 230–233: putting the key on the page
+### Lines 245–248: putting the key on the page
 
 ```html
   keyboard.appendChild(key.button);
@@ -689,13 +726,17 @@ These lines let people who use a keyboard instead of a mouse play the piano. The
 - `keyboard.appendChild(key.button);` puts the button inside the keyboard area. The grid places each new key in the next free cell: left to right, then the next row down. [DOM: appendChild](https://dom.spec.whatwg.org/#dom-node-appendchild)
 - `keys.push(key);` adds the key to the list of keys.
 
-### Lines 234–245: preparing the 84 sounds
+### Lines 249–264: preparing the 84 sounds
 
 ```html
 function prepareSounds() {
   try {
-    for (const key of keys) {
-      key.soundUrl = soundUrl(key.frequency);
+    if (useFiles) {
+      switchToFiles();
+    } else {
+      for (const key of keys) {
+        key.soundUrl = soundUrl(key.frequency);
+      }
     }
     startButton.textContent = "Tap to start";
     startButton.disabled = false;
@@ -707,22 +748,27 @@ function prepareSounds() {
 ```
 
 - `try { … } catch (error) { … }` means "do these steps; if anything goes wrong, do these other steps instead". [ECMAScript: the try statement](https://tc39.es/ecma262/#sec-try-statement)
-- `for (const key of keys) {` repeats for every key in the list, giving each its sound address. [ECMAScript: for…of](https://tc39.es/ecma262/#sec-for-in-and-for-of-statements)
+- `if (useFiles) { switchToFiles(); }` gives every key its ready-made copy, in a browser that refuses WAV. That also saves the work of making WAV sounds that couldn't be played, about one second in Lockdown Mode.
+- Otherwise (`else`), `for (const key of keys) {` repeats for every key in the list, making its WAV sound and storing that sound's address. [ECMAScript: for…of](https://tc39.es/ecma262/#sec-for-in-and-for-of-statements)
 - When all sounds are ready, the start button's text becomes "Tap to start", and `disabled = false` allows it to be pressed. [HTML: disabled](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#attr-fe-disabled)
 - If anything fails, for example a browser lacking a needed feature, the start button shows the error's name instead of failing silently.
 
-### Lines 246–259: the start tap
+### Lines 265–282: the start tap
 
 ```html
 // The start tap is a deliberate action, so the browser lets every player make sound from now on.
 function start() {
-  const silence = soundUrl(0);
+  const silence = useFiles ? fileUrl("silence") : soundUrl(0);
   for (let i = 0; i < PLAYER_COUNT; i++) {
     const player = new Audio(silence);
     player.addEventListener("error", function () {
-      report({ name: "MediaError " + player.error.code, message: player.error.message });
+      if (player.error.code === 4 && player.src.startsWith("blob:")) {
+        switchToFiles();
+      } else {
+        report({ name: "MediaError " + player.error.code, message: player.error.message });
+      }
     });
-    player.play().catch(report);
+    player.play().catch(function () {});
     players.push(player);
   }
   startButton.remove();
@@ -730,13 +776,15 @@ function start() {
 
 ```
 
-- `const silence = soundUrl(0);` makes a silent sound file (a 0 Hz "note" is silence; see line 102).
+- `const silence = useFiles ? fileUrl("silence") : soundUrl(0);` picks the silent sound. `a ? b : c` means "if a, then b, otherwise c". With the ready-made copies it is the file `sounds/silence.m4a`; otherwise the page makes one (a 0 Hz "note" is silence; see line 105). [ECMAScript: the conditional operator](https://tc39.es/ecma262/#sec-conditional-operator)
 - The loop runs 32 times. `new Audio(silence)` creates an audio player holding the silence.
-- `player.addEventListener("error", …)` makes any later playback failure visible: it writes "Sound problem: MediaError" and the browser's error number into the message line. (1 = stopped, 2 = network, 3 = could not decode or play, 4 = format not supported.) Some failures, such as a device with no working sound output, arrive only this way and never through `play()`'s refusal. [HTML: MediaError codes](https://html.spec.whatwg.org/multipage/media.html#error-codes)
-- `player.play().catch(report)` starts it. Because this happens during your tap, a deliberate action, even strict browsers mark the player as started by you. `players.push(player)` adds it to the list. [HTML: the Audio() constructor](https://html.spec.whatwg.org/multipage/media.html#dom-audio), [user activation](https://html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event)
+- `player.addEventListener("error", …)` handles any later failure of this player. The browser gives an error number: 1 = stopped, 2 = network, 3 = could not decode or play, 4 = format not supported. [HTML: MediaError codes](https://html.spec.whatwg.org/multipage/media.html#error-codes)
+  - If the number is 4 and the player held one of the page's own WAV sounds (their addresses start with `blob:`), the browser has refused WAV after all, so `switchToFiles()` moves every key to the ready-made copies.
+  - Anything else writes "Sound problem: MediaError" and the number into the message line. Some failures, such as a device with no working sound output, arrive only this way.
+- `player.play().catch(function () {})` starts it. A refusal here is deliberately not shown: any real problem also arrives through the error event above. Showing it twice would also put a false alarm on screen while the piano switches to the copies. Because this happens during your tap, a deliberate action, even strict browsers mark the player as started by you. `players.push(player)` adds it to the list. [HTML: the Audio() constructor](https://html.spec.whatwg.org/multipage/media.html#dom-audio), [user activation](https://html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event)
 - `startButton.remove();` takes the start screen away, uncovering the keys. [DOM: remove()](https://dom.spec.whatwg.org/#dom-childnode-remove)
 
-### Lines 260–266: getting going
+### Lines 283–289: getting going
 
 ```html
 for (let octave = TOP_OCTAVE; octave >= BOTTOM_OCTAVE; octave--) {
@@ -752,7 +800,7 @@ setTimeout(prepareSounds, 50);
 - `startButton.addEventListener("click", start);` runs `start` when the start button is clicked or tapped. A *click* happens when a press is completed, after the finger or mouse button comes up.
 - `setTimeout(prepareSounds, 50);` waits 50 milliseconds and then prepares the sounds. The short wait lets the browser show "Preparing sounds…" first. Preparing took about 0.2 seconds on the test computer, and about 1 second when JavaScript runs without its speed-up compiler, as it does in Lockdown Mode. [HTML: setTimeout](https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout)
 
-### Lines 267–269: the end
+### Lines 290–292: the end
 
 ```html
 </script>
@@ -781,8 +829,8 @@ Each release on GitHub lists the SHA-256 fingerprint of `index.html`. Calculate 
 
 ### 3.3 Is it really not using the network?
 
-- Load the page, wait for "Tap to start", then turn on aeroplane mode. The piano keeps working.
-- Or, in a desktop browser, open the developer tools (F12), choose the **Network** tab and reload. The only item listed should be the page itself.
+- Load the page, wait for "Tap to start", then turn on aeroplane mode. The piano keeps working. (In a browser that uses the ready-made copies, such as Safari in Lockdown Mode, each note's file is downloaded the first time that note is played, so play every key once before going offline.)
+- Or, in a desktop browser, open the developer tools (F12), choose the **Network** tab and reload. The only item listed should be the page itself, plus files from the page's own `sounds` folder in a browser that uses the ready-made copies.
 
 ### 3.4 Is the security policy active?
 
@@ -796,5 +844,6 @@ The browser refuses with an error mentioning Trusted Types, which shows the poli
 
 With [Node.js](https://nodejs.org/) installed, in the project folder:
 
-- `npm test` — checks the pitch maths, the WAV files, the security rules, and that this guide contains the whole file. No downloads are needed.
-- `npm install`, then `npx playwright install`, then `npm run test:browser` — opens the piano in real Chromium, Firefox and WebKit (Safari's engine) and presses every key. This needs the test tool Playwright and its browsers, which are downloaded only for testing and never become part of the piano.
+- `npm test` — checks the pitch maths, the WAV files, that every ready-made copy exists, the security rules, and that this guide contains the whole file. No downloads are needed.
+- `node tools/make-sounds.mjs` — remakes the ready-made copies in `sounds` from the page's own WAV sounds. It needs [ffmpeg](https://ffmpeg.org/). The same ffmpeg version always makes identical files.
+- `npm install`, then `npx playwright install`, then `npm run test:browser` — opens the piano in real Chromium, Firefox and WebKit (Safari's engine) and presses every key, including with WAV refused as in Lockdown Mode. It also decodes every ready-made copy and measures its pitch. This needs the test tool Playwright and its browsers, which are downloaded only for testing and never become part of the piano.

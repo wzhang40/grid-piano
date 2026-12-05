@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 export const PAGE_PATH = fileURLToPath(new URL("../index.html", import.meta.url));
 export const DOCS_PATH = fileURLToPath(new URL("../EXPLAINED.md", import.meta.url));
+export const SOUNDS_PATH = fileURLToPath(new URL("../sounds/", import.meta.url));
 
 // The page's text, and the pieces the security policy protects.
 export function pageParts() {

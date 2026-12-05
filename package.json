@@ -6,7 +6,7 @@
   "license": "Unlicense",
   "scripts": {
     "test": "node --test tests/sound.test.mjs tests/safety.test.mjs",
-    "test:browser": "node --test tests/browser.test.mjs"
+    "test:browser": "node --test --test-timeout=180000 tests/browser.test.mjs"
   },
   "devDependencies": {
     "playwright": "1.63.0"
