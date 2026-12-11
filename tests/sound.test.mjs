@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { loadProgram, parseWav, measurePitch, centsBetween, REFERENCE_FREQUENCIES, SOUNDS_PATH } from "./helpers.mjs";
 
 const run = loadProgram();
@@ -94,5 +95,16 @@ test("the measured pitch of every key's sound is within 1 cent of its note", () 
     const { samples, header } = parseWav(run(`makeWav(${expected})`));
     const cents = centsBetween(measurePitch(samples, header.sampleRate), expected);
     assert.ok(Math.abs(cents) < 1, `${note.label}: ${cents.toFixed(4)} cents off`);
+  }
+});
+
+test("every copy's fingerprint in index.html matches its file in sounds/", () => {
+  const fingerprints = JSON.parse(run("JSON.stringify(COPY_FINGERPRINTS)"));
+  const names = [...allNotes.map((note) => note.label), "silence"];
+  assert.deepEqual(Object.keys(fingerprints).sort(), names.sort());
+  for (const name of names) {
+    const bytes = readFileSync(SOUNDS_PATH + name.replace("#", "s") + ".m4a");
+    const actual = "sha256-" + createHash("sha256").update(bytes).digest("base64");
+    assert.equal(fingerprints[name], actual, `${name}: copy the fingerprints printed by node tools/make-sounds.mjs into index.html`);
   }
 });

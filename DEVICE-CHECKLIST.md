@@ -22,7 +22,7 @@ Use the online address (GitHub Pages) unless a step says otherwise.
 Do section 1 three times, in this order:
 
 1. **Lockdown Mode off.**
-2. **Lockdown Mode on.** Turn it on in Settings → Privacy & Security → Lockdown Mode; the phone restarts. Safari shows a "Lockdown Mode is on" banner. The piano should now use its AAC copies, so a key's very first note may start a moment late while its file downloads; later presses should be immediate.
+2. **Lockdown Mode on.** Turn it on in Settings → Privacy & Security → Lockdown Mode; the phone restarts. Safari shows a "Lockdown Mode is on" banner. The piano now uses its AAC copies, which it downloads into memory before "Tap to start" appears; this should take a second or two. Expect each note to start about 0.3 seconds after your touch, and the first few after "Tap to start" to be slower. Also put the phone down for 30 seconds without playing, then play again: every key should still sound, with no message.
 3. **Lockdown Mode on, with the Ring/Silent switch on silent** (or Silent Mode on, on newer models). Does the piano still make sound?
 
 Also:
@@ -47,4 +47,5 @@ Do section 1 in each browser you have: Safari on a Mac (also with Lockdown Mode 
 
 | Device and system version | Browser | Lockdown Mode | Sound on press (step 3) | Pitch correct | Two notes at once | Offline | Message shown (exact text) |
 |---|---|---|---|---|---|---|---|
+| iPhone (iOS version not recorded), 11 December 2026 | Safari | On | Yes, about 0.3 s late; the first few taps slower | Not checked | Not checked | Not possible | None |
 | | | | | | | | |
