@@ -14,7 +14,7 @@ Use the online address (GitHub Pages) unless a step says otherwise.
 4. Tap **C4** (fourth row, first column). A tuner should show **C, about 262 Hz**.
 5. Tap keys all over the grid, including ones you haven't played yet. Does each sound start as your finger lands, with no key noticeably slower than the others?
 6. Hold **C4** and **G4** together. Do you hear **both** notes, or does the second cut off the first?
-7. Play quickly across many keys for 10 seconds. Keys shouldn't stay teal after you let go, and no message should appear.
+7. Play as fast as you can across many keys for 30 seconds. The piano should stay responsive, keys shouldn't stay teal after you let go, and no message should appear.
 8. Turn on aeroplane mode, or disconnect from the network, and keep playing. It should keep working.
 9. If a message line appears at any point, write down its exact text.
 
