@@ -1,4 +1,4 @@
-# Runs the tests on GitHub's computers whenever the code changes.
+# TEMPORARY diagnosis branch: WebKit only, with browser and GStreamer logs.
 # Actions are pinned to exact commits, so a changed tag cannot slip in different code.
 name: Tests
 
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, firefox, webkit]
+        engine: [webkit, webkit-repeat]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,7 +36,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: npx playwright install --with-deps webkit
       # GitHub's computers have no sound card. Without one, Firefox reports every
       # sound as unplayable (media error 3), so give them a silent virtual one.
       - run: |
@@ -46,5 +46,9 @@ jobs:
           pactl set-default-sink silent
       - run: npm run test:browser
         env:
-          ENGINES: ${{ matrix.engine }}
+          ENGINES: webkit
           TEST_PROGRESS: 1
+          DEBUG: pw:browser
+          GST_DEBUG: "*:2"
+      - if: always()
+        run: pactl list short sink-inputs | wc -l; pactl info | head -5

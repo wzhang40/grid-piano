@@ -240,6 +240,7 @@ for (const engine of ENGINES) {
       await opened.page.click("#start");
       const centres = await keyCentres(opened.page);
       for (let i = 0; i < 1000; i++) {
+        if (i % 50 === 0) progress(`rapid press ${i}; players loaded: ${await opened.page.evaluate(() => keys.filter((k) => k.player.readyState >= 2).length)}`);
         const key = centres[(i * 37) % 84];
         await opened.page.mouse.move(key.x, key.y);
         await opened.page.mouse.down();
