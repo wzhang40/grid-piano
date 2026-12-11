@@ -50,9 +50,9 @@ test("the script uses none of the risky or network features", () => {
   assert.match(script, /setTimeout\(prepareSounds, 50\)/, "the only timer calls a named function");
 });
 
-test("the only download is a key's own ready-made copy, from the page's own website", () => {
-  assert.deepEqual(script.match(/fetch\([^)]*\)/g), ["fetch(key.soundUrl)"]);
-  assert.match(script, /key\.soundUrl = fileUrl\(key\.button\.textContent\);\n    if \(key\.soundUrl\.startsWith\("http"\)\) \{\n      keepInMemory\(key\);/);
+test("the only download is a ready-made copy from the page's own folder, checked against its fingerprint", () => {
+  assert.equal(script.split("fetch(").length - 1, 1, "exactly one download in the script");
+  assert.match(script, /const address = fileUrl\(name\);\n[\s\S]*?return fetch\(address, \{ integrity: COPY_FINGERPRINTS\[name\] \}\)/);
   assert.match(script, /return new URL\("sounds\/" \+ name\.replace\("#", "s"\) \+ "\.m4a", document\.baseURI\)\.href;/);
 });
 

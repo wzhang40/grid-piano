@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oUYbQpqUAyXJFpePmzmjvo4MXBAAQ33hlvHj8aaszEw='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob: 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-EZxXp2agNc60jzGZxrUzEIHibJAh9qvdm9HOcB7bxy8='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob: 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>12 × 7 Piano</title>
 <link rel="icon" href="data:,">
@@ -90,6 +90,7 @@ const keyboard = document.getElementById("keyboard");
 const startButton = document.getElementById("start");
 const keys = [];
 const players = [];
+let silenceUrl = "";
 
 // Browsers that refuse WAV files, such as Safari in Lockdown Mode, play ready-made AAC copies instead.
 let useFiles = new Audio().canPlayType("audio/wav") === "";
@@ -149,31 +150,125 @@ function fileUrl(name) {
   return new URL("sounds/" + name.replace("#", "s") + ".m4a", document.baseURI).href;
 }
 
-// Each key plays its copy from the website until a copy of it in memory is ready.
-// A page opened from a file can't download, so there the keys play the files themselves.
-function switchToFiles() {
-  useFiles = true;
-  for (const key of keys) {
-    key.soundUrl = fileUrl(key.button.textContent);
-    if (key.soundUrl.startsWith("http")) {
-      keepInMemory(key);
-    }
-  }
-}
+// The SHA-256 fingerprint of each ready-made copy, written by tools/make-sounds.mjs.
+// The browser refuses any download whose fingerprint differs.
+const COPY_FINGERPRINTS = {
+  "C1": "sha256-B2aoYbxT28ucR34Jd+vpE8mNFbmWwSOQr0Qaz9Ubunk=",
+  "C#1": "sha256-ZB0va1TIExeC/wJFwqeysUkd+Q4OXF49fUUGdnHMADU=",
+  "D1": "sha256-Gx9Hb9aGlgrOM63ow8hkhlRu7xcr4oCntGrCC8KROuQ=",
+  "D#1": "sha256-PJwHkpaYflXmHH5SCSeHFb3hw02ORuaX0X1IjoSMY6M=",
+  "E1": "sha256-xyAIwKBihWMvshHxU+iBQIeoAoIThmUAHURuI+rpOK8=",
+  "F1": "sha256-VbEhRrnO4Ij8zDLNmj5FRod4it1Cr+8d+BkJ4i12eTo=",
+  "F#1": "sha256-lIVOYrc/8yWGifYd+urnMVOpr9EC362eKAl0AZQZbUQ=",
+  "G1": "sha256-Ybou4cNLr99a+YBAQnKwpyVUlOdxUurjq+mVCuMPNtM=",
+  "G#1": "sha256-FZDSSCnM+hGUaGaktEOWgICnUE0ofUTJHRKPBQ8MQEI=",
+  "A1": "sha256-ZsgOu+7l4SrfDjS0vi0/D6AZ6OCGMKFwgi3/Yl37ySA=",
+  "A#1": "sha256-E198/bG0nivxUW5ut2wlQhqWnLap9XJdswntz/izvYQ=",
+  "B1": "sha256-Zmpre4xdIJGj9mSxiSpTDXM86MD+AaXEn8h7UOL/gEk=",
+  "C2": "sha256-nK8gQaVuE28IXGh6oqfpVpLs7cdWmIB29BA/f/DVT8M=",
+  "C#2": "sha256-/rzi9sCtSmH95mJ528wDi5cYzYN7ZooxICZkRJ+Yl78=",
+  "D2": "sha256-9MEAHZQBeyJV6eoz1Y9pN4qMUrFDH5XEPQ1i6/qfcys=",
+  "D#2": "sha256-AkRxt6BOm1WdH6JQ0nV3bQchhaQ/QcbquiPF0X6gCOw=",
+  "E2": "sha256-MqnOxTbx3Z+F0zTDG7gmoplBqYaH/bdhGfNrtnUyCiA=",
+  "F2": "sha256-jthk8zTSIOL7nk6rcZhAGSXVsMFw8DHMeIG+Ke86rVU=",
+  "F#2": "sha256-zr7df6PZ4JY+g1gdVkwdVppyHYjN18VKo6uW5peMIxk=",
+  "G2": "sha256-tV8rSG+ybIcQqOHdFBhfbWzireiv2SQlKXgdXHHbxws=",
+  "G#2": "sha256-rCtlXGPmwWe++R9V0s/ad71Ia8XGgyiyuCoMGc/fwbQ=",
+  "A2": "sha256-cwIO0xu1YfCn0/Am6pXgkmH7WnaLqbZyPzs5+JDNVO8=",
+  "A#2": "sha256-b/lzfmqTXoSwem+p1p/GHx1rmkijo3GNv5sgmASqlTI=",
+  "B2": "sha256-gKTbWBR/hPLhTvKC9p5kA4wBf4hM0JEgGzKg99rSbbc=",
+  "C3": "sha256-Z+IDNWfY6+6gpaU+bfmSzRJ0YOYvC1q2hooMjJfK4iM=",
+  "C#3": "sha256-rJFU/6LqIVrTXcFWwXgcN845FBT/O8BEigdIKL+e+QU=",
+  "D3": "sha256-EhKxh2fuUI99fNYJwk88YsReGNYcoS2kPoz57ZY4yy8=",
+  "D#3": "sha256-jEm25A8R8xb3JDxvVk5LQdzO0MYrnblVUVpMaFrmfkI=",
+  "E3": "sha256-66ZLRZznGRNYCSB3OXpfCaZliYg5dmkZRguLB41RFac=",
+  "F3": "sha256-MLU35QA8Ub2kwmOguEaLb9L5z8kSBupl3DWkMxLZhv8=",
+  "F#3": "sha256-NbrwbssuImrvkThXmgcbnIF0qzKJcxF9daUJfcrmVqY=",
+  "G3": "sha256-RX5IlrbpfKgToySE4/XnQHrfL6nnFP1gm89rbHCGr90=",
+  "G#3": "sha256-uHMWp/ayeB8e5zRovz0muEm1HvTZOUrWkl9OGNkvfTA=",
+  "A3": "sha256-8Lejnss59e7hQsdXY59xUb5IZvQ16acbuzrJMJ+BCrs=",
+  "A#3": "sha256-oclkGGZfpU2jS3OZS7vm+Lupjoav7xmuwGoGDqKqogk=",
+  "B3": "sha256-CER1WejUyG0hxbG5k4JsFNabmFR82qvBeCnEQWMlSyQ=",
+  "C4": "sha256-424dLbQG+b82RKtZ2YCbmTEcmSrBonbbyACw5ar7swc=",
+  "C#4": "sha256-fujg4OQPM3pCXhdKS6cKGOPrliEnq+SLkN2N9mXS1M4=",
+  "D4": "sha256-3xqAxC6Rq1QXLzUlOlXu+HBd4fnlobw65EtpJx9Rsy8=",
+  "D#4": "sha256-L+mikkOo29oaKML7IhW2pe8XHwd1jY2iZora+nctZUc=",
+  "E4": "sha256-HMMvDFLXSVwbW/QqwdibVa0kGbpSxO41BIskcFFYxbQ=",
+  "F4": "sha256-td+M5mENELHzqtJpxY1rySHQMRRXXDfIcGqdqpUlPQ8=",
+  "F#4": "sha256-5z/L4uYBNAoncGxPKlZ3EvvZts+cX/6o1lN+6+9ZW5E=",
+  "G4": "sha256-EvQmchMK5SvXk/F4hFFZCwJg+JanRxwdwAY02blPLjU=",
+  "G#4": "sha256-72TB284Tr6jBrKldhPNhqwRZmYxo54sAoKsjZ13MBnA=",
+  "A4": "sha256-mK4+gJRdsyThj2uw2d4Q0COgKJwG2SeA6Z+bcPxd0hc=",
+  "A#4": "sha256-j9uZr2XTXOYc9DlDL1z/faluzv9f/LcUv31i5YMQRik=",
+  "B4": "sha256-XvvL3aPx9tn69BeCe3oio0sHSRM+rTlLSFkg6RYTbgk=",
+  "C5": "sha256-R+3ADTAbneNmI0vDFoJFPjxjk4zMx3KhDHKNDCLvQ7Q=",
+  "C#5": "sha256-K0OqbvJa9U3LYtcGtU0Tzbe+uNpLkpP7YNTVHWlxVfM=",
+  "D5": "sha256-TdBchqhIL/Jxm+2ogLxRyvbMkiQ0ulve/DlZ/JyKxd0=",
+  "D#5": "sha256-3V+533I9Uhpt2riTKlaw0zQqG/EoqMnkhlsiwadeIEw=",
+  "E5": "sha256-SMEPt5JQixc1KK5BO0+Vex601HfxyB9977zOsG8sikM=",
+  "F5": "sha256-PJemWboRyHH54/XvrRC9BcDhjugEpRzNFBvkENrMRgA=",
+  "F#5": "sha256-kaysvUwrksvsDrjRzQcAQA77OAB1slpr5rphCayt8NQ=",
+  "G5": "sha256-F2vjDsXmDyQ67FrTrKf3rT6Aoq52ukUSW/MMcQZPrg8=",
+  "G#5": "sha256-g7tdVka+o1ISen2/Vxyde1UMIiHyb97BZd1d9hlWv6o=",
+  "A5": "sha256-ZpWceCzNS7NJbHJ5tHLg+pV8RYf9i23MbsM0VrsmGw0=",
+  "A#5": "sha256-5menmj/3BFLZaZtOsNVbAQrUsnRn1Gs5O7RCZ9OTIzI=",
+  "B5": "sha256-+yS8SWeg8xW8/qlaqOAGKPGNnNmBEotKC41CqU2B00I=",
+  "C6": "sha256-8dU05NYJxQPmTt3/Xx8rdraM/biVhbKNSKPz1j2Qons=",
+  "C#6": "sha256-pLrbINULmMwP27Yc3l+uyhDOA8jIT2cvani0U5mcZaw=",
+  "D6": "sha256-+z4T19lL9k9txxyPvOe8Vq8gCxA9EIeiYhwNtoxQAVY=",
+  "D#6": "sha256-ZcKQuAK1PHmOwFYxAMUBytTP8La3TWb0QEz3/ViB7qo=",
+  "E6": "sha256-78ClwWmbtWZQ+EatJGLgIP/RjsCiQpqqJXNR0dMvDeE=",
+  "F6": "sha256-BX9o/3UcVJuQIzt4uFOo5JhjOl2PQx1kNyQgOjA+tvw=",
+  "F#6": "sha256-YZH1bKqaiCeK2YDGScBccCHceVe9cdFEj841qvq+SPs=",
+  "G6": "sha256-g73JB4PnUWxOzz/8XBtSeujT7I/wL7ke8qTFKy78U7Y=",
+  "G#6": "sha256-aG/215+gPYFlqfsRFgyHu4Ptb9m0cn+7/Z+axJoWuMo=",
+  "A6": "sha256-rUE+D6L1yuOjTSIU79q60oBnPP63fcezazVxdKvaB5U=",
+  "A#6": "sha256-LC3+GMgfNK2na8yJBbYHy5BukXxVVZVUl7IlW/PmQUc=",
+  "B6": "sha256-D861caPFQCkYYABM9r63O+a76LdRFlDmYtPJh9UaJmw=",
+  "C7": "sha256-q/jUqeqa3/YIp50oulYqmHZelWTt2lTF8nqJTi4jdNE=",
+  "C#7": "sha256-cj/bt1rhY6v6TE1MAXhvKhAcBOgBwIHx2cSkfO5gQKU=",
+  "D7": "sha256-qS15RdkLGXpaxjKihZYvB8nWV9XNlaNtK9bFE+a9RBM=",
+  "D#7": "sha256-xU7N0ZdolwZAA4yVx7AKuuqpIRJexIkYWm7Fv1kWf5E=",
+  "E7": "sha256-XYakauDHyjpudsNkdA8xnGEDIKwQsscY7UfCyy+2JU4=",
+  "F7": "sha256-Spiwx3VMH+DERUUcWI4DAnOtiUYj1Ewb9heodoHMm1s=",
+  "F#7": "sha256-zxLk3kNZxCMPj5i/TgvNjQejBGuqaoGakj2G+ufr9xc=",
+  "G7": "sha256-9+X/bNpuZNAZONVfr/Q45Xpx2f8lpJgbelD1XETzEIU=",
+  "G#7": "sha256-KH6UjDgjRLP4GYZSMqJhl+fQL0K0Sk/l5FK6Cds5EWA=",
+  "A7": "sha256-ALwAh4DmEvBOdFcyYFTFm53EHDnlxNcbBG3MLlDLbOo=",
+  "A#7": "sha256-ISX3HNx0/i785vE243u4xczpPGnjBq5w6QAbAQg8iIQ=",
+  "B7": "sha256-8TDt77yIJ9wN2wRZ2BY7Hf6pSHlHc3FGySyq8qZvbuE=",
+  "silence": "sha256-IRXtyYaJDObrLQ7BKrIP8o7eVgArqbWq4XDhU/T+eYA="
+};
 
-// Download a key's copy into memory, because on iPhones a note starts sooner from there.
-function keepInMemory(key) {
-  fetch(key.soundUrl).then(function (response) {
+// Download a ready-made copy into memory, and give back its private, in-memory address.
+// A page opened from a file can't download, so there the file itself is played.
+function copyInMemory(name) {
+  const address = fileUrl(name);
+  if (address.startsWith("file:")) {
+    return Promise.resolve(address);
+  }
+  return fetch(address, { integrity: COPY_FINGERPRINTS[name] }).then(function (response) {
     if (!response.ok) {
-      throw new Error("download failed");
+      throw new Error("the website did not send " + name);
     }
     return response.arrayBuffer();
   }).then(function (bytes) {
-    const copy = new Blob([bytes], { type: "audio/mp4" });
-    key.soundUrl = URL.createObjectURL(copy);
-  }).catch(function () {
-    // Nothing to do: the key keeps playing its copy from the website.
+    return URL.createObjectURL(new Blob([bytes], { type: "audio/mp4" }));
   });
+}
+
+// Put every key's copy, and the silence, in memory. The returned promise is kept once all are ready.
+function switchToFiles() {
+  useFiles = true;
+  const downloads = keys.map(function (key) {
+    return copyInMemory(key.button.textContent).then(function (address) {
+      key.soundUrl = address;
+    });
+  });
+  downloads.push(copyInMemory("silence").then(function (address) {
+    silenceUrl = address;
+  }));
+  return Promise.all(downloads);
 }
 
 // Give the sound to the player unused for longest. Loading the sound afresh every time
@@ -259,35 +354,55 @@ function addKey(octave, noteIndex) {
   keys.push(key);
 }
 
+// The start screen can't be tapped until every sound is ready, so every key then works the same way.
 function prepareSounds() {
   try {
     if (useFiles) {
-      switchToFiles();
+      switchToFiles().then(showStart, cannotPrepare);
     } else {
+      silenceUrl = soundUrl(0);
       for (const key of keys) {
         key.soundUrl = soundUrl(key.frequency);
       }
+      showStart();
     }
-    startButton.textContent = "Tap to start";
-    startButton.disabled = false;
   } catch (error) {
-    startButton.textContent = "This browser cannot make the sounds: " + error.name;
+    cannotPrepare(error);
+  }
+}
+
+function showStart() {
+  startButton.textContent = "Tap to start";
+  startButton.disabled = false;
+}
+
+function cannotPrepare(error) {
+  const message = "The sounds could not be prepared (" + error.name + ": " + error.message + "). Please reload the page to try again.";
+  startButton.textContent = message;
+  statusLine.textContent = message;
+}
+
+// A fault is shown only if it hits a key's note: an unused player gets its next sound afresh.
+function noticeError(player) {
+  if (player.error.code === 4 && !useFiles) {
+    // The browser refused WAV after all. The keys stay locked until the ready-made copies are in memory.
+    keyboard.inert = true;
+    statusLine.textContent = "Preparing the ready-made sounds…";
+    switchToFiles().then(function () {
+      statusLine.textContent = "";
+      keyboard.inert = false;
+    }, cannotPrepare);
+  } else if (!player.paused && keys.some(function (key) { return key.soundUrl === player.src; })) {
+    report({ name: "MediaError " + player.error.code, message: player.error.message });
   }
 }
 
 // The start tap is a deliberate action, so the browser lets every player make sound from now on.
 function start() {
-  const silence = useFiles ? fileUrl("silence") : soundUrl(0);
   for (let i = 0; i < PLAYER_COUNT; i++) {
-    const player = new Audio(silence);
-    // A fault is shown only if it hits a note: an unused player gets its next sound afresh,
-    // and the silence is only there to unlock the player.
+    const player = new Audio(silenceUrl);
     player.addEventListener("error", function () {
-      if (player.error.code === 4 && !useFiles) {
-        switchToFiles();
-      } else if (!player.paused && player.src !== silence) {
-        report({ name: "MediaError " + player.error.code, message: player.error.message });
-      }
+      noticeError(player);
     });
     player.play().catch(function () {});
     players.push(player);

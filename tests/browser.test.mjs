@@ -15,7 +15,9 @@ const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FILE_URL = pathToFileURL(PAGE_PATH).href;
 
 // A small local web server that serves only the piano and its sound files, and remembers every request.
+// A test can set swappedFile to make it send E4's sound in place of that file, imitating a changed copy.
 const serverRequests = [];
+let swappedFile = null;
 const server = http.createServer((request, response) => {
   serverRequests.push(request.url);
   if (request.url === "/") {
@@ -23,7 +25,7 @@ const server = http.createServer((request, response) => {
     response.end(readFileSync(PAGE_PATH));
   } else if (/^\/sounds\/[A-Za-z0-9]+\.m4a$/.test(request.url) && existsSync(SOUNDS_PATH + request.url.slice(8))) {
     response.writeHead(200, { "Content-Type": "audio/mp4" });
-    response.end(readFileSync(SOUNDS_PATH + request.url.slice(8)));
+    response.end(readFileSync(SOUNDS_PATH + (request.url === swappedFile ? "E4.m4a" : request.url.slice(8))));
   } else {
     response.writeHead(404);
     response.end();
@@ -300,7 +302,7 @@ for (const engine of ENGINES) {
         await opened.page.mouse.up();
       }
     }
-    const noteFiles = () => serverRequests.filter((url) => url.startsWith("/sounds/") && url !== "/sounds/silence.m4a");
+    const soundFiles = () => serverRequests.filter((url) => url.startsWith("/sounds/"));
 
     test("opened as a file: a browser that refuses WAV, like Safari in Lockdown Mode, plays the AAC files", async (t) => {
       const opened = await openPiano(browser, FILE_URL, {}, refuseWav);
@@ -313,17 +315,18 @@ for (const engine of ENGINES) {
       await opened.context.close();
     });
 
-    test("served over HTTP: a browser that refuses WAV downloads each AAC copy once and plays it from memory", async (t) => {
+    test("served over HTTP: a browser that refuses WAV gets every copy into memory before it can start, then downloads nothing more", async (t) => {
       serverRequests.length = 0;
       const opened = await openPiano(browser, HTTP_URL, {}, refuseWav);
       if (await skipUnlessAac(t, opened)) {
         assert.equal(await opened.page.evaluate(() => useFiles), true);
-        await waitForMemoryCopies(opened);
-        const expected = (await keyCentres(opened.page)).map((k) => `/sounds/${k.label.replace("#", "s")}.m4a`);
-        assert.deepEqual(noteFiles().sort(), expected.sort(), "each note's file downloaded exactly once");
+        // openPiano returns as soon as "Tap to start" can be tapped.
+        assert.equal(await opened.page.evaluate(() => keys.every((k) => k.soundUrl.startsWith("blob:")) && silenceUrl.startsWith("blob:")), true, "all copies in memory before the start tap");
+        const expected = [...(await keyCentres(opened.page)).map((k) => `/sounds/${k.label.replace("#", "s")}.m4a`), "/sounds/silence.m4a"];
+        assert.deepEqual(soundFiles().sort(), expected.sort(), "each file downloaded exactly once");
         await opened.page.click("#start");
         await pressEveryKeyExpectingCopies(opened, true);
-        assert.equal(noteFiles().length, 84, "pressing keys downloads nothing more");
+        assert.equal(soundFiles().length, 85, "starting and playing download nothing more");
         await checkNoProblems(opened);
       }
       await opened.context.close();
@@ -364,27 +367,46 @@ for (const engine of ENGINES) {
       await opened.context.close();
     });
 
-    test("served over HTTP: if a download fails, that key plays its file from the website instead", async (t) => {
-      const opened = await openPiano(browser, HTTP_URL, {}, () => {
+    // Checks that the start screen says the sounds could not be prepared, and can't be tapped.
+    async function expectCannotStart(opened) {
+      await opened.page.waitForFunction(() => document.getElementById("start").textContent.startsWith("The sounds could not be prepared"), null, { timeout: 30000 });
+      assert.equal(await opened.page.evaluate(() => document.getElementById("start").disabled), true);
+      assert.equal(await opened.page.evaluate(() => keyboard.inert), true);
+    }
+
+    test("served over HTTP: if a download fails, the page says so and can't be started", async (t) => {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await page.addInitScript(() => {
         const realFetch = window.fetch;
-        window.fetch = (address) => address.endsWith("/D4.m4a") ? Promise.reject(new TypeError("simulated network failure")) : realFetch(address);
+        window.fetch = (address, options) => address.endsWith("/D4.m4a") ? Promise.reject(new TypeError("simulated network failure")) : realFetch(address, options);
         const realCanPlayType = HTMLMediaElement.prototype.canPlayType;
         HTMLMediaElement.prototype.canPlayType = function (type) {
           return /wav/i.test(type) ? "" : realCanPlayType.call(this, type);
         };
       });
-      if (await skipUnlessAac(t, opened)) {
-        await opened.page.waitForFunction(() => keys.filter((k) => k.soundUrl.startsWith("blob:")).length === 83, null, { timeout: 30000 });
-        await opened.page.click("#start");
-        const d4 = (await keyCentres(opened.page)).find((k) => k.label === "D4");
-        await opened.page.mouse.move(d4.x, d4.y);
-        await opened.page.mouse.down();
-        await waitUntilPlaying(opened.page, "D4");
-        assert.equal(await opened.page.evaluate(() => players.at(-1).src), new URL("sounds/D4.m4a", HTTP_URL).href);
-        await opened.page.mouse.up();
-        await checkNoProblems(opened);
+      await page.goto(HTTP_URL);
+      if (await skipUnlessAac(t, { page })) {
+        await expectCannotStart({ page });
+        assert.match(await page.textContent("#start"), /simulated network failure/);
       }
-      await opened.context.close();
+      await context.close();
+    });
+
+    test("served over HTTP: a copy that doesn't match its fingerprint is refused, and the page can't be started", async (t) => {
+      swappedFile = "/sounds/D4.m4a";
+      try {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        await page.addInitScript(refuseWav);
+        await page.goto(HTTP_URL);
+        if (await skipUnlessAac(t, { page })) {
+          await expectCannotStart({ page });
+        }
+        await context.close();
+      } finally {
+        swappedFile = null;
+      }
     });
 
     test("a note whose sound fails is reported in the message line", async (t) => {
@@ -432,6 +454,7 @@ for (const engine of ENGINES) {
         await opened.page.click("#start");
         await opened.page.waitForFunction(() => useFiles === true, null, { timeout: 5000 });
         await waitForMemoryCopies(opened);
+        await opened.page.waitForFunction(() => !keyboard.inert && document.getElementById("status").textContent === "", null, { timeout: 30000 });
         await pressEveryKeyExpectingCopies(opened, true);
         await checkNoProblems(opened);
       }
