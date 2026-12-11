@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8b8tv8QGtuVO+rWy31dojj+rESEdL3t5D8Ovd39VQ8E='; style-src 'sha256-zsoBvpH11cNkTr38/KxsUmoveUoAgx+pMFIHhEDjBmo='; media-src blob: 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piano silent-loop test 2</title>
+<link rel="icon" href="data:,">
+<style>
+body { margin: 0; padding: 12px; background: #222; color: #eee; font-family: system-ui, sans-serif; }
+button { width: 100%; padding: 16px 8px; margin: 10px 0 2px; border: 0; border-radius: 6px; background: #f4f4f4; color: #222; font: inherit; font-size: 16px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+button.pressed { background: #1f7a70; color: #fff; }
+button:disabled { opacity: 0.4; }
+button.control { background: #8ab4f8; }
+p { margin: 4px 0; font-size: 14px; }
+.result { font-variant-numeric: tabular-nums; }
+.times { font-size: 12px; color: #bbb; font-variant-numeric: tabular-nums; }
+#log { white-space: pre-wrap; font-size: 12px; color: #bbb; margin-top: 12px; }
+</style>
+</head>
+<body>
+<p>1. When the top button says "Start", tap it and wait for "Ready". 2. Tap buttons 1 and 2 about 8 times each, listening to every note. 3. Tap "Turn the silent loop on". Check that the page clock below keeps counting. 4. Tap 1 and 2 about 8 times each again. 5. Wait 60 seconds without tapping any button (if the screen starts to dim, touch this text), then tap 1 and 2 three times each. 6. Send screenshots of the whole page, and tell me which buttons made a sound every time, before and after the loop was on.</p>
+<button id="start" class="control" disabled>Preparing…</button>
+<p id="ready"></p>
+<p id="status" class="result">Page clock: 0.0 s · silent loop: not started</p>
+<button id="loopButton" class="control" disabled>Turn the silent loop on</button>
+<div id="tests"></div>
+<p id="log"></p>
+<script>
+"use strict";
+
+// A temporary test page, not part of the piano. The same players are used throughout; only the
+// silent loop is switched on or off, so any difference comes from the loop alone. Each tap is
+// counted under "loop off" or "loop on", depending on the loop at that moment. The time measured
+// is from the finger landing until the sound's clock starts moving.
+const SCALE = ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"];
+const fileOf = (name) => "sounds/" + name + ".m4a";
+const memory = {};
+const logLine = document.getElementById("log");
+const statusLine = document.getElementById("status");
+const loopButton = document.getElementById("loopButton");
+const pool = [];
+const loaded = {};
+let loopPlayer = null;
+let loopWanted = false;
+let lastNoteAt = 0;
+const loop = { stops: 0, errors: 0, restarts: 0, lastClock: -1 };
+
+function log(text) {
+  logLine.textContent = (performance.now() / 1000).toFixed(1) + " s: " + text + "\n" + logLine.textContent.slice(0, 4000);
+}
+
+function download() {
+  const startButton = document.getElementById("start");
+  const names = SCALE.concat(["lab-silence-30s", "silence"]);
+  let done = 0;
+  for (const name of names) {
+    fetch(fileOf(name)).then(function (response) {
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.arrayBuffer();
+    }).then(function (bytes) {
+      memory[name] = URL.createObjectURL(new Blob([bytes], { type: "audio/mp4" }));
+      done++;
+      if (done === names.length) {
+        startButton.textContent = "Start";
+        startButton.disabled = false;
+      }
+    }).catch(function (error) {
+      log("download failed: " + name + " " + error.message);
+    });
+  }
+}
+
+function makePlayer(src, label, reloadOnError) {
+  const player = new Audio(src);
+  player.lastReload = 0;
+  player.addEventListener("error", function () {
+    const now = performance.now();
+    const reload = reloadOnError && now - player.lastReload > 2000;
+    log(label + ": MediaError " + player.error.code + " " + player.error.message + (reload ? " (reloading)" : ""));
+    if (reload) {
+      player.lastReload = now;
+      player.src = src;
+    }
+  });
+  player.play().catch(function () {});
+  player.pause();
+  return player;
+}
+
+function loopIsOn() {
+  return loopPlayer !== null && !loopPlayer.paused;
+}
+
+function newBucket() {
+  return { times: [], failures: 0, afterPause: "not yet", list: [] };
+}
+
+function makeTest(title, playNote) {
+  const test = { buckets: { off: newBucket(), on: newBucket() }, lastTapAt: 0, brokenAtPress: 0 };
+  const button = document.createElement("button");
+  button.textContent = title;
+  button.disabled = true;
+  test.button = button;
+  const lines = {};
+  document.getElementById("tests").append(button);
+  for (const state of ["off", "on"]) {
+    lines[state] = document.createElement("p");
+    lines[state].className = "result";
+    lines[state + "Times"] = document.createElement("p");
+    lines[state + "Times"].className = "times";
+    document.getElementById("tests").append(lines[state], lines[state + "Times"]);
+  }
+  if (playNote.loaded) {
+    lines.broken = document.createElement("p");
+    lines.broken.className = "times";
+    document.getElementById("tests").append(lines.broken);
+  }
+  test.show = function () {
+    for (const state of ["off", "on"]) {
+      const bucket = test.buckets[state];
+      const sorted = bucket.times.slice().sort(function (a, b) { return a - b; });
+      const typical = sorted.length ? Math.round(sorted[Math.floor(sorted.length / 2)]) + " ms" : "–";
+      const slowest = sorted.length ? Math.round(sorted[sorted.length - 1]) + " ms" : "–";
+      lines[state].textContent = "Loop " + state + ": taps " + (sorted.length + bucket.failures) + " · typical " + typical +
+        " · slowest " + slowest + " · failed " + bucket.failures + " · after 20 s+ unused: " + bucket.afterPause;
+      lines[state + "Times"].textContent = "each tap (ms): " + bucket.list.join(" ");
+    }
+    if (playNote.loaded) lines.broken.textContent = "players found broken at a press, and reloaded: " + test.brokenAtPress;
+  };
+  button.addEventListener("pointerdown", function () {
+    const downAt = performance.now();
+    const idle = test.lastTapAt > 0 ? downAt - test.lastTapAt : 0;
+    const bucket = test.buckets[loopIsOn() ? "on" : "off"];
+    test.lastTapAt = downAt;
+    lastNoteAt = downAt;
+    button.classList.add("pressed");
+    try {
+      watch(test, bucket, playNote(test), downAt, idle);
+    } catch (error) {
+      record(test, bucket, null, idle, error.name);
+    }
+  });
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+    button.addEventListener(type, function () { button.classList.remove("pressed"); });
+  }
+  test.show();
+  return test;
+}
+
+function record(test, bucket, ms, idle, failure) {
+  const label = test.button.textContent.slice(0, 2);
+  if (failure) {
+    bucket.failures++;
+    bucket.list.push("✗");
+    log(label + " failed: " + failure);
+  } else {
+    bucket.times.push(ms);
+    bucket.list.push(Math.round(ms));
+  }
+  if (idle > 20000) {
+    bucket.afterPause = failure ? "FAILED" : Math.round(ms) + " ms";
+    log(label + " after " + Math.round(idle / 1000) + " s unused: " + (failure ? "FAILED" : Math.round(ms) + " ms"));
+  }
+  test.show();
+}
+
+function watch(test, bucket, player, downAt, idle) {
+  function check() {
+    const waited = performance.now() - downAt;
+    if (!player.paused && player.currentTime > 0.002) {
+      record(test, bucket, waited, idle, null);
+    } else if (waited > 3000) {
+      record(test, bucket, null, idle, "no sound within 3 s (at " + player.currentTime.toFixed(3) + ", paused " + player.paused +
+        ", ready " + player.readyState + (player.error ? ", MediaError " + player.error.code : "") +
+        ", loop " + (loopIsOn() ? "on" : "off") + ")");
+    } else {
+      setTimeout(check, 5);
+    }
+  }
+  check();
+}
+
+// Way 1, as in pull request #4: four players; each press gives one a note from memory, afresh.
+let next1 = 0;
+function freshWay() {
+  const player = pool[next1 % 4];
+  player.src = memory[SCALE[next1 % SCALE.length]];
+  next1++;
+  player.play().catch(function () {});
+  return player;
+}
+
+// Way 2: eight players, one per note of the scale, each kept loaded and reloaded if it fails.
+let next2 = 0;
+function loadedWay(test) {
+  const note = SCALE[next2 % SCALE.length];
+  next2++;
+  const player = loaded[note];
+  if (player.error || player.readyState < 2) {
+    test.brokenAtPress++;
+    log("2. found " + note + " broken at press (ready " + player.readyState + (player.error ? ", MediaError " + player.error.code : "") + "); reloading");
+    player.src = memory[note];
+  } else if (player.currentTime !== 0) {
+    player.currentTime = 0;
+  }
+  player.play().catch(function () {});
+  return player;
+}
+loadedWay.loaded = true;
+
+const tests = [
+  makeTest("1. Load from memory at each press (4 players)", freshWay),
+  makeTest("2. Already loaded, one player per note (8 players)", loadedWay),
+];
+
+// The page clock shows whether the page is still running; the loop's state is shown beside it.
+function heartbeat() {
+  let state = "not started";
+  if (loopPlayer) {
+    const clock = loopPlayer.currentTime;
+    state = loopPlayer.paused ? "off" : clock !== loop.lastClock ? "on, playing" : "on, but its clock is stuck";
+    loop.lastClock = clock;
+    if (loopWanted && (loopPlayer.paused || loopPlayer.error) && performance.now() - lastNoteAt > 1500) {
+      loop.restarts++;
+      if (loopPlayer.error) loopPlayer.src = memory["lab-silence-30s"];
+      loopPlayer.play().catch(function (error) { log("silent loop restart refused: " + error.name); });
+    }
+  }
+  statusLine.textContent = "Page clock: " + (performance.now() / 1000).toFixed(1) + " s · silent loop: " + state +
+    " · stopped by the phone " + loop.stops + " · errors " + loop.errors + " · restarted " + loop.restarts;
+  setTimeout(heartbeat, 500);
+}
+
+function checkReady(began) {
+  const waiting = Object.values(loaded).filter(function (p) { return p.readyState < 2; }).length;
+  const line = document.getElementById("ready");
+  if (waiting === 0 || performance.now() - began > 30000) {
+    line.textContent = (waiting === 0 ? "Ready" : "Still waiting for " + waiting + " players; try anyway") + " (" + Math.round(performance.now() - began) + " ms after the tap).";
+    for (const test of tests) test.button.disabled = false;
+    loopButton.disabled = false;
+  } else {
+    line.textContent = "Loading: " + waiting + " players…";
+    setTimeout(function () { checkReady(began); }, 200);
+  }
+}
+
+document.getElementById("start").addEventListener("click", function () {
+  const began = performance.now();
+  this.disabled = true;
+  for (let i = 0; i < 4; i++) pool.push(makePlayer(memory.silence, "way 1", false));
+  for (const note of SCALE) loaded[note] = makePlayer(memory[note], "way 2 " + note, true);
+  loopPlayer = makePlayer(memory["lab-silence-30s"], "silent loop", false);
+  loopPlayer.loop = true;
+  loopPlayer.addEventListener("pause", function () {
+    if (loopWanted) {
+      loop.stops++;
+      log("silent loop stopped by the phone");
+    }
+  });
+  loopPlayer.addEventListener("error", function () { loop.errors++; });
+  checkReady(began);
+});
+
+loopButton.addEventListener("click", function () {
+  loopWanted = !loopWanted;
+  loopButton.textContent = loopWanted ? "Turn the silent loop off" : "Turn the silent loop on";
+  log("silent loop turned " + (loopWanted ? "on" : "off"));
+  if (loopWanted) {
+    loopPlayer.play().catch(function (error) { log("silent loop refused: " + error.name); });
+  } else {
+    loopPlayer.pause();
+  }
+});
+
+heartbeat();
+download();
+</script>
+</body>
+</html>
