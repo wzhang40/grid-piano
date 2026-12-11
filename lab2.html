@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ebCYFHsG6bWVOK1TeZ1xIXtYNjP2is8yChWk6eTxtI8='; style-src 'sha256-Gvq3MM0wJHafUmXKIyUKxOZYvRIb1jScZmLWdWs+MqA='; media-src blob: 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piano silent-loop test</title>
+<link rel="icon" href="data:,">
+<style>
+body { margin: 0; padding: 12px; background: #222; color: #eee; font-family: system-ui, sans-serif; }
+button { width: 100%; padding: 16px 8px; margin: 10px 0 2px; border: 0; border-radius: 6px; background: #f4f4f4; color: #222; font: inherit; font-size: 16px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+button.pressed { background: #1f7a70; color: #fff; }
+button:disabled { opacity: 0.4; }
+button.part { background: #8ab4f8; }
+p { margin: 4px 0; font-size: 14px; }
+.result { font-variant-numeric: tabular-nums; }
+.times { font-size: 12px; color: #bbb; font-variant-numeric: tabular-nums; }
+#log { white-space: pre-wrap; font-size: 12px; color: #bbb; margin-top: 12px; }
+</style>
+</head>
+<body>
+<p><b>Part A, silent loop off.</b> 1. When the top button says "Start part A", tap it and wait for "Ready". 2. Tap buttons 1 and 2 about 10 times each, at a relaxed pace, and listen to every note. 3. Wait 60 seconds without tapping any button (if the screen starts to dim, touch this text). Then tap 1 and 2 three times each.</p>
+<p><b>Part B, silent loop on.</b> 4. Tap "Start part B" and wait for "Ready". 5. Do steps 2 and 3 again with buttons 3 and 4.</p>
+<p>6. Send screenshots of the whole page, and tell me which buttons made a sound every time.</p>
+<button id="startA" class="part" disabled>Preparing…</button>
+<p id="readyA"></p>
+<div id="testsA"></div>
+<button id="startB" class="part" disabled>Start part B (silent loop on)</button>
+<p id="readyB"></p>
+<p id="loop" class="result">Silent loop: off</p>
+<div id="testsB"></div>
+<p id="log"></p>
+<script>
+"use strict";
+
+// A temporary test page, not part of the piano. Part A measures two ways of starting a note.
+// Part B measures them again while a silent sound plays on a loop, to see whether keeping the
+// phone's audio system busy stops loaded players from failing, and makes notes start sooner.
+// The time measured is from the finger landing until the sound's clock starts moving.
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const SCALE = ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"];
+const ALL_NOTES = [];
+for (let octave = 1; octave <= 7; octave++) {
+  for (const name of NAMES) ALL_NOTES.push(name + octave);
+}
+const fileOf = (note) => "sounds/" + note.replace("#", "s") + ".m4a";
+const memory = {};
+const logLine = document.getElementById("log");
+const loopLine = document.getElementById("loop");
+let lastNoteAt = 0;
+let loopPlayer = null;
+const loop = { stops: 0, errors: 0, restarts: 0, lastClock: -1 };
+
+function log(text) {
+  logLine.textContent = (performance.now() / 1000).toFixed(1) + " s: " + text + "\n" + logLine.textContent.slice(0, 4000);
+}
+
+// All 84 notes are downloaded into memory before anything can start, as the piano would do.
+function download() {
+  const button = document.getElementById("startA");
+  let done = 0;
+  for (const note of ALL_NOTES) {
+    fetch(fileOf(note)).then(function (response) {
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.arrayBuffer();
+    }).then(function (bytes) {
+      memory[note] = URL.createObjectURL(new Blob([bytes], { type: "audio/mp4" }));
+      done++;
+      button.textContent = "Preparing… " + done + " of 84";
+      if (done === ALL_NOTES.length) {
+        button.textContent = "Start part A (silent loop off)";
+        button.disabled = false;
+      }
+    }).catch(function (error) {
+      log("download failed: " + note + " " + error.message);
+    });
+  }
+}
+
+// A player that has been started once during a tap may make sound later without one.
+function makePlayer(src, label, reloadOnError) {
+  const player = new Audio(src);
+  player.lastReload = 0;
+  player.addEventListener("error", function () {
+    const now = performance.now();
+    const reload = reloadOnError && now - player.lastReload > 2000;
+    log(label + ": MediaError " + player.error.code + " " + player.error.message + (reload ? " (reloading)" : ""));
+    if (reload) {
+      player.lastReload = now;
+      player.src = src;
+    }
+  });
+  player.play().catch(function () {});
+  player.pause();
+  return player;
+}
+
+function makeTest(part, title, playNote) {
+  const test = { times: [], failures: 0, afterPause: "not yet", brokenAtPress: 0, lastTapAt: 0, list: [] };
+  const button = document.createElement("button");
+  const line = document.createElement("p");
+  const times = document.createElement("p");
+  button.textContent = title;
+  button.disabled = true;
+  line.className = "result";
+  times.className = "times";
+  test.button = button;
+  test.show = function () {
+    const sorted = test.times.slice().sort(function (a, b) { return a - b; });
+    const typical = sorted.length ? Math.round(sorted[Math.floor(sorted.length / 2)]) + " ms" : "–";
+    const slowest = sorted.length ? Math.round(sorted[sorted.length - 1]) + " ms" : "–";
+    line.textContent = "taps " + (sorted.length + test.failures) + " · typical " + typical + " · slowest " + slowest +
+      " · failed " + test.failures + " · after 20 s+ unused: " + test.afterPause +
+      (playNote.loaded ? " · found broken at press: " + test.brokenAtPress : "");
+    times.textContent = "each tap (ms): " + test.list.join(" ");
+  };
+  button.addEventListener("pointerdown", function () {
+    const downAt = performance.now();
+    const idle = test.lastTapAt > 0 ? downAt - test.lastTapAt : 0;
+    test.lastTapAt = downAt;
+    lastNoteAt = downAt;
+    button.classList.add("pressed");
+    try {
+      const started = playNote(test);
+      watch(test, started.player, downAt, idle);
+    } catch (error) {
+      record(test, null, idle, error.name);
+    }
+  });
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+    button.addEventListener(type, function () { button.classList.remove("pressed"); });
+  }
+  document.getElementById(part.testsId).append(button, line, times);
+  test.show();
+  return test;
+}
+
+function record(test, ms, idle, failure) {
+  const label = test.button.textContent.slice(0, 2);
+  if (failure) {
+    test.failures++;
+    test.list.push("✗");
+    log(label + " failed: " + failure);
+  } else {
+    test.times.push(ms);
+    test.list.push(Math.round(ms));
+  }
+  if (idle > 20000) {
+    test.afterPause = failure ? "FAILED" : Math.round(ms) + " ms";
+    log(label + " after " + Math.round(idle / 1000) + " s unused: " + (failure ? "FAILED" : Math.round(ms) + " ms"));
+  }
+  test.show();
+}
+
+// Checks every 5 ms whether the sound's clock has started moving.
+function watch(test, player, downAt, idle) {
+  function check() {
+    const waited = performance.now() - downAt;
+    if (!player.paused && player.currentTime > 0.002) {
+      record(test, waited, idle, null);
+    } else if (waited > 3000) {
+      record(test, null, idle, "no sound within 3 s (at " + player.currentTime.toFixed(3) + ", paused " + player.paused +
+        ", ready " + player.readyState + (player.error ? ", MediaError " + player.error.code : "") +
+        (loopPlayer ? ", loop " + (loopPlayer.paused ? "stopped" : "playing") : "") + ")");
+    } else {
+      setTimeout(check, 5);
+    }
+  }
+  check();
+}
+
+// Way 1, as in pull request #4: four players; each press gives one a note from memory, afresh.
+function freshWay(part) {
+  let next = 0;
+  return function () {
+    const player = part.pool[next % 4];
+    player.src = memory[SCALE[next % SCALE.length]];
+    next++;
+    player.play().catch(function () {});
+    return { player: player };
+  };
+}
+
+// Way 2: 84 players, one per note, each kept loaded. A player that fails is reloaded at once;
+// one still found broken when pressed is counted, reloaded, and played.
+function loadedWay(part) {
+  let next = 0;
+  const playNote = function (test) {
+    const note = SCALE[next % SCALE.length];
+    next++;
+    const player = part.loaded[note];
+    if (player.error || player.readyState < 2) {
+      test.brokenAtPress++;
+      log(test.button.textContent.slice(0, 2) + " found " + note + " broken at press (ready " + player.readyState + (player.error ? ", MediaError " + player.error.code : "") + "); reloading");
+      player.src = memory[note];
+    } else if (player.currentTime !== 0) {
+      player.currentTime = 0;
+    }
+    player.play().catch(function () {});
+    return { player: player };
+  };
+  playNote.loaded = true;
+  return playNote;
+}
+
+function makePart(label, testsId, readyId, numbers) {
+  const part = { label: label, testsId: testsId, readyId: readyId, pool: [], loaded: {} };
+  part.tests = [
+    makeTest(part, numbers[0] + ". Load from memory at each press (4 players)", freshWay(part)),
+    makeTest(part, numbers[1] + ". Already loaded, one player per note (84 players)", loadedWay(part)),
+  ];
+  return part;
+}
+
+function startPart(part) {
+  const began = performance.now();
+  for (let i = 0; i < 4; i++) part.pool.push(makePlayer(fileOf("silence"), part.label + " way 1", false));
+  for (const note of ALL_NOTES) part.loaded[note] = makePlayer(memory[note], part.label + " way 2 " + note, true);
+  checkReady(part, began);
+}
+
+function checkReady(part, began) {
+  const line = document.getElementById(part.readyId);
+  const waiting = Object.values(part.loaded).filter(function (p) { return p.readyState < 2; }).length;
+  if (waiting === 0 || performance.now() - began > 30000) {
+    line.textContent = (waiting === 0 ? "Ready" : "Still waiting for " + waiting + " players; try anyway") + " (" + Math.round(performance.now() - began) + " ms after the tap).";
+    for (const test of part.tests) test.button.disabled = false;
+  } else {
+    line.textContent = "Loading: " + waiting + " players…";
+    setTimeout(function () { checkReady(part, began); }, 200);
+  }
+}
+
+// Unloads a part's players, so part B doesn't compete with them.
+function freePart(part) {
+  for (const test of part.tests) test.button.disabled = true;
+  for (const player of part.pool.concat(Object.values(part.loaded))) {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+  }
+}
+
+// The silent loop. If the phone stops it, it is restarted once no note has started for 1.5 s.
+function startLoop() {
+  loopPlayer = new Audio(fileOf("silence"));
+  loopPlayer.loop = true;
+  loopPlayer.addEventListener("pause", function () {
+    loop.stops++;
+    log("silent loop stopped by the phone");
+  });
+  loopPlayer.addEventListener("error", function () {
+    loop.errors++;
+    log("silent loop: MediaError " + loopPlayer.error.code + " " + loopPlayer.error.message);
+  });
+  loopPlayer.play().catch(function (error) { log("silent loop refused: " + error.name); });
+  watchLoop();
+}
+
+function watchLoop() {
+  const clock = loopPlayer.currentTime;
+  const moving = clock !== loop.lastClock;
+  loop.lastClock = clock;
+  if ((loopPlayer.paused || loopPlayer.error) && performance.now() - lastNoteAt > 1500) {
+    loop.restarts++;
+    if (loopPlayer.error) loopPlayer.src = fileOf("silence");
+    loopPlayer.play().catch(function (error) { log("silent loop restart refused: " + error.name); });
+  }
+  loopLine.textContent = "Silent loop: " + (loopPlayer.paused ? "stopped" : moving ? "playing" : "playing, but its clock is stuck") +
+    " · stopped by the phone " + loop.stops + " · errors " + loop.errors + " · restarted " + loop.restarts;
+  setTimeout(watchLoop, 500);
+}
+
+const partA = makePart("A", "testsA", "readyA", [1, 2]);
+const partB = makePart("B", "testsB", "readyB", [3, 4]);
+document.getElementById("startA").addEventListener("click", function () {
+  this.disabled = true;
+  startPart(partA);
+  document.getElementById("startB").disabled = false;
+});
+document.getElementById("startB").addEventListener("click", function () {
+  this.disabled = true;
+  freePart(partA);
+  startLoop();
+  startPart(partB);
+});
+download();
+</script>
+</body>
+</html>
