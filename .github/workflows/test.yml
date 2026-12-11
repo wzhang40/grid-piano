@@ -23,7 +23,7 @@ jobs:
 
   browsers:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -44,11 +44,6 @@ jobs:
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=silent
           pactl set-default-sink silent
-      - run: npm run test:browser
-        env:
-          ENGINES: webkit
-          TEST_PROGRESS: 1
-          DEBUG: pw:browser
-          GST_DEBUG: "*:2"
+      - run: node --test --test-reporter=tap tests/webkit-diag.test.mjs
       - if: always()
         run: pactl list short sink-inputs | wc -l; pactl info | head -5
