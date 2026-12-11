@@ -329,20 +329,37 @@ for (const engine of ENGINES) {
       await opened.context.close();
     });
 
-    test("served over HTTP: each copy in memory is identical to its file", async (t) => {
-      // bypassCSP lets the test read the in-memory copies back; the piano itself never does this.
-      const opened = await openPiano(browser, HTTP_URL, { bypassCSP: true }, refuseWav);
+    test("served over HTTP: each copy in memory is identical to its file, and labelled MP4 audio", async (t) => {
+      // The test keeps a note of each in-memory file the page makes, so it can read them back.
+      const opened = await openPiano(browser, HTTP_URL, {}, () => {
+        const realCanPlayType = HTMLMediaElement.prototype.canPlayType;
+        HTMLMediaElement.prototype.canPlayType = function (type) {
+          return /wav/i.test(type) ? "" : realCanPlayType.call(this, type);
+        };
+        const realCreate = URL.createObjectURL;
+        window.madeFiles = new Map();
+        URL.createObjectURL = (blob) => {
+          const address = realCreate(blob);
+          window.madeFiles.set(address, blob);
+          return address;
+        };
+      });
       if (await skipUnlessAac(t, opened)) {
         await waitForMemoryCopies(opened);
-        const sizes = await opened.page.evaluate(() => Promise.all(keys.map(async (key) => {
-          const bytes = new Uint8Array(await (await fetch(key.soundUrl)).arrayBuffer());
-          const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-          return { label: key.button.textContent, sha256: Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") };
+        const copies = await opened.page.evaluate(() => Promise.all(keys.map(async (key) => {
+          const blob = window.madeFiles.get(key.soundUrl);
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          let text = "";
+          for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+          return { label: key.button.textContent, type: blob.type, base64: btoa(text) };
         })));
-        for (const { label, sha256 } of sizes) {
+        for (const { label, type, base64 } of copies) {
           const file = readFileSync(SOUNDS_PATH + label.replace("#", "s") + ".m4a");
-          assert.equal(sha256, createHash("sha256").update(file).digest("hex"), label);
+          const copy = Buffer.from(base64, "base64");
+          assert.equal(createHash("sha256").update(copy).digest("hex"), createHash("sha256").update(file).digest("hex"), label);
+          assert.equal(type, "audio/mp4", label);
         }
+        await checkNoProblems(opened);
       }
       await opened.context.close();
     });
