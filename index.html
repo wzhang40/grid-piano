@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PvEdmd/VsRE28Lt1Lpmm/1iMoLdAXk4hjkU5cJBlFww='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob: 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oUYbQpqUAyXJFpePmzmjvo4MXBAAQ33hlvHj8aaszEw='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob: 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>12 × 7 Piano</title>
 <link rel="icon" href="data:,">
@@ -70,7 +70,7 @@ body {
 </head>
 <body>
 <p id="status" role="status"></p>
-<div id="keyboard"></div>
+<div id="keyboard" inert></div>
 <button id="start" disabled>Preparing sounds…<noscript> This piano needs JavaScript, which is turned off.</noscript></button>
 <script>
 "use strict";
@@ -149,31 +149,44 @@ function fileUrl(name) {
   return new URL("sounds/" + name.replace("#", "s") + ".m4a", document.baseURI).href;
 }
 
+// Each key plays its copy from the website until a copy of it in memory is ready.
+// A page opened from a file can't download, so there the keys play the files themselves.
 function switchToFiles() {
   useFiles = true;
   for (const key of keys) {
     key.soundUrl = fileUrl(key.button.textContent);
+    if (key.soundUrl.startsWith("http")) {
+      keepInMemory(key);
+    }
   }
 }
 
-// Reuse the player that already holds this sound, or the one unused for longest.
-function playerFor(url) {
-  let player = players.find(function (candidate) {
-    return candidate.src === url;
+// Download a key's copy into memory, because on iPhones a note starts sooner from there.
+function keepInMemory(key) {
+  fetch(key.soundUrl).then(function (response) {
+    if (!response.ok) {
+      throw new Error("download failed");
+    }
+    return response.arrayBuffer();
+  }).then(function (bytes) {
+    const copy = new Blob([bytes], { type: "audio/mp4" });
+    key.soundUrl = URL.createObjectURL(copy);
+  }).catch(function () {
+    // Nothing to do: the key keeps playing its copy from the website.
   });
-  if (player === undefined) {
-    player = players[0];
-    player.src = url;
-  }
-  players.splice(players.indexOf(player), 1);
+}
+
+// Give the sound to the player unused for longest. Loading the sound afresh every time
+// also clears any fault the player picked up while unused, as iPhones' players can.
+function playerFor(url) {
+  const player = players.shift();
+  player.src = url;
   players.push(player);
   return player;
 }
 
 function play(key) {
-  const player = playerFor(key.soundUrl);
-  player.currentTime = 0;
-  return player.play();
+  return playerFor(key.soundUrl).play();
 }
 
 function report(error) {
@@ -267,16 +280,19 @@ function start() {
   const silence = useFiles ? fileUrl("silence") : soundUrl(0);
   for (let i = 0; i < PLAYER_COUNT; i++) {
     const player = new Audio(silence);
+    // A fault is shown only if it hits a note: an unused player gets its next sound afresh,
+    // and the silence is only there to unlock the player.
     player.addEventListener("error", function () {
-      if (player.error.code === 4 && player.src.startsWith("blob:")) {
+      if (player.error.code === 4 && !useFiles) {
         switchToFiles();
-      } else {
+      } else if (!player.paused && player.src !== silence) {
         report({ name: "MediaError " + player.error.code, message: player.error.message });
       }
     });
     player.play().catch(function () {});
     players.push(player);
   }
+  keyboard.inert = false;
   startButton.remove();
 }
 

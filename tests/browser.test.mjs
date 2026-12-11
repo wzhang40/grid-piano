@@ -5,6 +5,7 @@ import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import * as playwright from "playwright";
 import { PAGE_PATH, SOUNDS_PATH, parseWav, measurePitch, centsBetween } from "./helpers.mjs";
@@ -92,7 +93,7 @@ async function keyCentres(page) {
 async function keyState(page, label) {
   return page.evaluate((label) => {
     const key = keys.find((k) => k.button.textContent === label);
-    const player = players.find((p) => p.src === key.soundUrl);
+    const player = players.findLast((p) => p.src === key.soundUrl);
     return { pressed: key.button.classList.contains("pressed"), playing: Boolean(player) && !player.paused };
   }, label);
 }
@@ -101,14 +102,14 @@ async function waitUntilPlaying(page, label) {
   try {
     await page.waitForFunction((label) => {
       const key = keys.find((k) => k.button.textContent === label);
-      const player = players.find((p) => p.src === key.soundUrl);
+      const player = players.findLast((p) => p.src === key.soundUrl);
       return player && !player.paused && player.currentTime > 0;
     }, label, { timeout: 5000 });
   } catch (error) {
     // Say exactly what state the player was in, so a failure can be diagnosed.
     const state = await page.evaluate((label) => {
       const key = keys.find((k) => k.button.textContent === label);
-      const player = players.find((p) => p.src === key.soundUrl);
+      const player = players.findLast((p) => p.src === key.soundUrl);
       if (!player) return "no player holds this key's sound";
       return {
         paused: player.paused, currentTime: player.currentTime, readyState: player.readyState,
@@ -184,6 +185,19 @@ for (const engine of ENGINES) {
       await opened.page.click("#start");
       assert.equal(await topId(opened.page), "a key");
       assert.equal(await opened.page.evaluate(() => players.length), 32);
+      assert.equal(await opened.page.evaluate(() => keyboard.inert), false);
+      await opened.context.close();
+    });
+
+    test("before the start tap, the keys cannot be reached with the keyboard either", async () => {
+      const opened = await openPiano(browser, FILE_URL);
+      assert.equal(await opened.page.evaluate(() => keyboard.inert), true);
+      for (let i = 0; i < 5; i++) {
+        await opened.page.keyboard.press("Tab");
+        assert.equal(await opened.page.evaluate(() => keyboard.contains(document.activeElement)), false, "Tab must not reach a key");
+      }
+      assert.equal(await opened.page.evaluate(() => { keys[0].button.focus(); return document.activeElement === keys[0].button; }), false, "a key cannot even be focused by a script");
+      assert.deepEqual(opened.problems, []);
       await opened.context.close();
     });
 
@@ -248,16 +262,6 @@ for (const engine of ENGINES) {
       await opened.context.close();
     });
 
-    test("a sound file the browser cannot play is reported in the message line", async () => {
-      const opened = await openPiano(browser, HTTP_URL);
-      await opened.page.click("#start");
-      await opened.page.evaluate(() => {
-        players[0].src = new URL("sounds/missing.m4a", document.baseURI).href;
-      });
-      await opened.page.waitForFunction(() => document.getElementById("status").textContent !== "", null, { timeout: 5000 });
-      assert.match(await opened.page.textContent("#status"), /^Sound problem: MediaError \d/);
-      await opened.context.close();
-    });
 
     // Safari in Lockdown Mode accepts only certain sound formats, and WAV is not one of them
     // (WebKit: MediaContainerTypesAllowedInLockdownMode). These tests imitate that.
@@ -276,30 +280,133 @@ for (const engine of ENGINES) {
       if (!canPlayAac) t.skip("this browser cannot play AAC at all, so it never needs the copies");
       return canPlayAac;
     }
-    async function pressEveryKeyExpectingFiles(opened) {
+    // Waits until every key's AAC copy has been downloaded into memory.
+    async function waitForMemoryCopies(opened) {
+      await opened.page.waitForFunction(() => keys.every((k) => k.soundUrl.startsWith("blob:")), null, { timeout: 30000 });
+    }
+    // Presses every key and checks it played its AAC copy: from memory, or else the file itself.
+    async function pressEveryKeyExpectingCopies(opened, fromMemory) {
       for (const key of await keyCentres(opened.page)) {
-        progress(`press ${key.label} (expecting its AAC copy)`);
+        progress(`press ${key.label} (expecting its AAC copy${fromMemory ? " in memory" : ""})`);
         await opened.page.mouse.move(key.x, key.y);
         await opened.page.mouse.down();
         await waitUntilPlaying(opened.page, key.label);
-        const src = await opened.page.evaluate((label) => players.find((p) => p.src === keys.find((k) => k.button.textContent === label).soundUrl).src, key.label);
-        assert.ok(src.endsWith(`/sounds/${key.label.replace("#", "s")}.m4a`), `${key.label} played ${src}`);
+        const src = await opened.page.evaluate((label) => players.findLast((p) => p.src === keys.find((k) => k.button.textContent === label).soundUrl).src, key.label);
+        if (fromMemory) {
+          assert.ok(src.startsWith("blob:"), `${key.label} played ${src}`);
+        } else {
+          assert.ok(src.endsWith(`/sounds/${key.label.replace("#", "s")}.m4a`), `${key.label} played ${src}`);
+        }
         await opened.page.mouse.up();
       }
     }
+    const noteFiles = () => serverRequests.filter((url) => url.startsWith("/sounds/") && url !== "/sounds/silence.m4a");
 
-    for (const [how, getUrl] of [["opened as a file", () => FILE_URL], ["served over HTTP", () => HTTP_URL]]) {
-      test(`${how}: a browser that refuses WAV, like Safari in Lockdown Mode, plays the AAC copies`, async (t) => {
-        const opened = await openPiano(browser, getUrl(), {}, refuseWav);
-        if (await skipUnlessAac(t, opened)) {
-          assert.equal(await opened.page.evaluate(() => useFiles), true);
-          await opened.page.click("#start");
-          await pressEveryKeyExpectingFiles(opened);
-          await checkNoProblems(opened);
+    test("opened as a file: a browser that refuses WAV, like Safari in Lockdown Mode, plays the AAC files", async (t) => {
+      const opened = await openPiano(browser, FILE_URL, {}, refuseWav);
+      if (await skipUnlessAac(t, opened)) {
+        assert.equal(await opened.page.evaluate(() => useFiles), true);
+        await opened.page.click("#start");
+        await pressEveryKeyExpectingCopies(opened, false);
+        await checkNoProblems(opened);
+      }
+      await opened.context.close();
+    });
+
+    test("served over HTTP: a browser that refuses WAV downloads each AAC copy once and plays it from memory", async (t) => {
+      serverRequests.length = 0;
+      const opened = await openPiano(browser, HTTP_URL, {}, refuseWav);
+      if (await skipUnlessAac(t, opened)) {
+        assert.equal(await opened.page.evaluate(() => useFiles), true);
+        await waitForMemoryCopies(opened);
+        const expected = (await keyCentres(opened.page)).map((k) => `/sounds/${k.label.replace("#", "s")}.m4a`);
+        assert.deepEqual(noteFiles().sort(), expected.sort(), "each note's file downloaded exactly once");
+        await opened.page.click("#start");
+        await pressEveryKeyExpectingCopies(opened, true);
+        assert.equal(noteFiles().length, 84, "pressing keys downloads nothing more");
+        await checkNoProblems(opened);
+      }
+      await opened.context.close();
+    });
+
+    test("served over HTTP: each copy in memory is identical to its file", async (t) => {
+      // bypassCSP lets the test read the in-memory copies back; the piano itself never does this.
+      const opened = await openPiano(browser, HTTP_URL, { bypassCSP: true }, refuseWav);
+      if (await skipUnlessAac(t, opened)) {
+        await waitForMemoryCopies(opened);
+        const sizes = await opened.page.evaluate(() => Promise.all(keys.map(async (key) => {
+          const bytes = new Uint8Array(await (await fetch(key.soundUrl)).arrayBuffer());
+          const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+          return { label: key.button.textContent, sha256: Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") };
+        })));
+        for (const { label, sha256 } of sizes) {
+          const file = readFileSync(SOUNDS_PATH + label.replace("#", "s") + ".m4a");
+          assert.equal(sha256, createHash("sha256").update(file).digest("hex"), label);
         }
-        await opened.context.close();
+      }
+      await opened.context.close();
+    });
+
+    test("served over HTTP: if a download fails, that key plays its file from the website instead", async (t) => {
+      const opened = await openPiano(browser, HTTP_URL, {}, () => {
+        const realFetch = window.fetch;
+        window.fetch = (address) => address.endsWith("/D4.m4a") ? Promise.reject(new TypeError("simulated network failure")) : realFetch(address);
+        const realCanPlayType = HTMLMediaElement.prototype.canPlayType;
+        HTMLMediaElement.prototype.canPlayType = function (type) {
+          return /wav/i.test(type) ? "" : realCanPlayType.call(this, type);
+        };
       });
-    }
+      if (await skipUnlessAac(t, opened)) {
+        await opened.page.waitForFunction(() => keys.filter((k) => k.soundUrl.startsWith("blob:")).length === 83, null, { timeout: 30000 });
+        await opened.page.click("#start");
+        const d4 = (await keyCentres(opened.page)).find((k) => k.label === "D4");
+        await opened.page.mouse.move(d4.x, d4.y);
+        await opened.page.mouse.down();
+        await waitUntilPlaying(opened.page, "D4");
+        assert.equal(await opened.page.evaluate(() => players.at(-1).src), new URL("sounds/D4.m4a", HTTP_URL).href);
+        await opened.page.mouse.up();
+        await checkNoProblems(opened);
+      }
+      await opened.context.close();
+    });
+
+    test("a note whose sound fails is reported in the message line", async (t) => {
+      const opened = await openPiano(browser, HTTP_URL, {}, refuseWav);
+      if (await skipUnlessAac(t, opened)) {
+        await waitForMemoryCopies(opened);
+        await opened.page.click("#start");
+        await opened.page.evaluate(() => {
+          keys.find((k) => k.button.textContent === "F5").soundUrl = new URL("sounds/missing.m4a", document.baseURI).href;
+        });
+        const f5 = (await keyCentres(opened.page)).find((k) => k.label === "F5");
+        await opened.page.mouse.move(f5.x, f5.y);
+        await opened.page.mouse.down();
+        await opened.page.waitForFunction(() => document.getElementById("status").textContent !== "", null, { timeout: 5000 });
+        assert.match(await opened.page.textContent("#status"), /^Sound problem: (MediaError \d|NotSupportedError)/);
+        await opened.page.mouse.up();
+      }
+      await opened.context.close();
+    });
+
+    // On an iPhone in Lockdown Mode, players that sat unused sometimes all failed at once
+    // ("MediaError 3"). This imitates that by breaking every player while it is unused.
+    test("players that fail while unused show no message, and every key still plays", async (t) => {
+      const opened = await openPiano(browser, HTTP_URL, {}, refuseWav);
+      if (await skipUnlessAac(t, opened)) {
+        await waitForMemoryCopies(opened);
+        await opened.page.click("#start");
+        await opened.page.waitForFunction(() => players.every((p) => p.paused), null, { timeout: 10000 });
+        await opened.page.evaluate(() => Promise.all(players.map((player) => new Promise((resolve) => {
+          player.addEventListener("error", resolve, { once: true });
+          player.src = new URL("sounds/missing.m4a", document.baseURI).href;
+        }))));
+        assert.equal(await opened.page.textContent("#status"), "", "no message for unused players");
+        opened.problems.length = 0; // the browser's own notes about the deliberately missing file
+        await pressEveryKeyExpectingCopies(opened, true);
+        await checkNoProblems(opened);
+      }
+      await opened.context.close();
+    });
 
     test("a browser that accepts WAV but then fails to play the generated sounds switches to the AAC copies", async (t) => {
       const opened = await openPiano(browser, HTTP_URL, {}, breakGeneratedWav);
@@ -307,7 +414,8 @@ for (const engine of ENGINES) {
         assert.equal(await opened.page.evaluate(() => useFiles), false, "starts with generated WAV");
         await opened.page.click("#start");
         await opened.page.waitForFunction(() => useFiles === true, null, { timeout: 5000 });
-        await pressEveryKeyExpectingFiles(opened);
+        await waitForMemoryCopies(opened);
+        await pressEveryKeyExpectingCopies(opened, true);
         await checkNoProblems(opened);
       }
       await opened.context.close();

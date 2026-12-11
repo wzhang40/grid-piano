@@ -14,6 +14,7 @@ test("the security policy is exactly the intended one", () => {
     `script-src ${fingerprint(script)}`,
     `style-src ${fingerprint(style)}`,
     "media-src blob: 'self'",
+    "connect-src 'self'",
     "img-src data:",
     "base-uri 'none'",
     "form-action 'none'",
@@ -41,12 +42,18 @@ test("nothing is loaded from anywhere else", () => {
 test("the script uses none of the risky or network features", () => {
   const forbidden = [
     "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "Function(",
-    "setInterval", "fetch(", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon",
+    "setInterval", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon",
     "localStorage", "sessionStorage", "indexedDB", "cookie", "import(", "postMessage",
     "window.open", "location", "serviceWorker", "Worker(", "AudioContext",
   ];
   for (const word of forbidden) assert.ok(!script.includes(word), `script contains ${word}`);
   assert.match(script, /setTimeout\(prepareSounds, 50\)/, "the only timer calls a named function");
+});
+
+test("the only download is a key's own ready-made copy, from the page's own website", () => {
+  assert.deepEqual(script.match(/fetch\([^)]*\)/g), ["fetch(key.soundUrl)"]);
+  assert.match(script, /key\.soundUrl = fileUrl\(key\.button\.textContent\);\n    if \(key\.soundUrl\.startsWith\("http"\)\) \{\n      keepInMemory\(key\);/);
+  assert.match(script, /return new URL\("sounds\/" \+ name\.replace\("#", "s"\) \+ "\.m4a", document\.baseURI\)\.href;/);
 });
 
 test("the piano has no runtime dependencies", () => {

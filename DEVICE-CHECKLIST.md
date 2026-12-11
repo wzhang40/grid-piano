@@ -22,7 +22,7 @@ Use the online address (GitHub Pages) unless a step says otherwise.
 Do section 1 three times, in this order:
 
 1. **Lockdown Mode off.**
-2. **Lockdown Mode on.** Turn it on in Settings → Privacy & Security → Lockdown Mode; the phone restarts. Safari shows a "Lockdown Mode is on" banner. The piano should now use its AAC copies, so a key's very first note may start a moment late while its file downloads; later presses should be immediate.
+2. **Lockdown Mode on.** Turn it on in Settings → Privacy & Security → Lockdown Mode; the phone restarts. Safari shows a "Lockdown Mode is on" banner. The piano now uses its AAC copies, which it downloads into memory as the page opens. Expect each note to start about 0.3 seconds after your touch. Also put the phone down for 30 seconds without playing, then play again: every key should still sound, with no message.
 3. **Lockdown Mode on, with the Ring/Silent switch on silent** (or Silent Mode on, on newer models). Does the piano still make sound?
 
 Also:
