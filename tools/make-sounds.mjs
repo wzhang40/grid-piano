@@ -15,8 +15,8 @@ const folder = fileURLToPath(new URL("../sounds/", import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), "piano-sounds-"));
 mkdirSync(folder, { recursive: true });
 
-// "silence" is the 0 Hz note used to unlock the players; the rest are named like "Cs4" for C#4.
-const notes = [{ file: "silence", expression: "makeWav(0)" }];
+// Files are named like "Cs4" for C#4.
+const notes = [];
 for (let octave = run("BOTTOM_OCTAVE"); octave <= run("TOP_OCTAVE"); octave++) {
   names.forEach((name, noteIndex) => {
     notes.push({ file: name.replace("#", "s") + octave, expression: `makeWav(frequencyOf(${octave}, ${noteIndex}))` });

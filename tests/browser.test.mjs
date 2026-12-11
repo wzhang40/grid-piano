@@ -69,9 +69,12 @@ async function openPiano(browser, url, contextOptions = {}, extraScript = null) 
     });
     const RealAudio = window.Audio;
     window.audioPlayersMade = 0;
+    window.playingEvents = 0;
     window.Audio = function (...args) {
       if (args.length > 0) window.audioPlayersMade++;
-      return new RealAudio(...args);
+      const player = new RealAudio(...args);
+      player.addEventListener("playing", () => { window.playingEvents++; });
+      return player;
     };
   });
   progress(`opening ${url}`);
@@ -88,12 +91,12 @@ async function keyCentres(page) {
   }));
 }
 
-// Whether a key looks pressed, and whether its own sound is playing.
+// Whether a key looks pressed, and whether its own player is playing its own note.
 async function keyState(page, label) {
   return page.evaluate((label) => {
     const key = keys.find((k) => k.button.textContent === label);
-    const player = players.find((p) => p.src === key.soundUrl);
-    return { pressed: key.button.classList.contains("pressed"), playing: Boolean(player) && !player.paused };
+    const player = key.player;
+    return { pressed: key.button.classList.contains("pressed"), playing: player !== null && player.src === key.soundUrl && !player.paused };
   }, label);
 }
 
@@ -101,16 +104,17 @@ async function waitUntilPlaying(page, label) {
   try {
     await page.waitForFunction((label) => {
       const key = keys.find((k) => k.button.textContent === label);
-      const player = players.find((p) => p.src === key.soundUrl);
-      return player && !player.paused && player.currentTime > 0;
+      const player = key.player;
+      return player !== null && player.src === key.soundUrl && !player.paused && player.currentTime > 0;
     }, label, { timeout: 5000 });
   } catch (error) {
     // Say exactly what state the player was in, so a failure can be diagnosed.
     const state = await page.evaluate((label) => {
       const key = keys.find((k) => k.button.textContent === label);
-      const player = players.find((p) => p.src === key.soundUrl);
-      if (!player) return "no player holds this key's sound";
+      const player = key.player;
+      if (player === null) return "the key has no player yet";
       return {
+        holdsItsNote: player.src === key.soundUrl,
         paused: player.paused, currentTime: player.currentTime, readyState: player.readyState,
         networkState: player.networkState, error: player.error && player.error.code, duration: player.duration,
       };
@@ -183,7 +187,22 @@ for (const engine of ENGINES) {
       assert.equal(await opened.page.textContent("#start"), "Tap to start");
       await opened.page.click("#start");
       assert.equal(await topId(opened.page), "a key");
-      assert.equal(await opened.page.evaluate(() => players.length), 32);
+      assert.equal(await opened.page.evaluate(() => keys.every((k) => k.player !== null)), true, "every key has its own player");
+      assert.equal(await opened.page.evaluate(() => keyboard.inert), false);
+      await opened.page.waitForTimeout(1000);
+      assert.equal(await opened.page.evaluate(() => window.playingEvents), 0, "the start tap itself makes no sound");
+      await opened.context.close();
+    });
+
+    test("before the start tap, the keys cannot be reached with the keyboard either", async () => {
+      const opened = await openPiano(browser, FILE_URL);
+      assert.equal(await opened.page.evaluate(() => keyboard.inert), true);
+      for (let i = 0; i < 5; i++) {
+        await opened.page.keyboard.press("Tab");
+        assert.equal(await opened.page.evaluate(() => keyboard.contains(document.activeElement)), false, "Tab must not reach a key");
+      }
+      assert.equal(await opened.page.evaluate(() => { keys[0].button.focus(); return document.activeElement === keys[0].button; }), false, "a key cannot even be focused by a script");
+      assert.deepEqual(opened.problems, []);
       await opened.context.close();
     });
 
@@ -216,7 +235,7 @@ for (const engine of ENGINES) {
       await opened.context.close();
     });
 
-    test("1,000 rapid presses cause no errors and never more than 32 players", async () => {
+    test("1,000 rapid presses cause no errors and create no extra players", async () => {
       const opened = await openPiano(browser, FILE_URL);
       await opened.page.click("#start");
       const centres = await keyCentres(opened.page);
@@ -228,22 +247,25 @@ for (const engine of ENGINES) {
       }
       await opened.page.waitForTimeout(500);
       await checkNoProblems(opened);
-      assert.equal(await opened.page.evaluate(() => window.audioPlayersMade), 32);
+      assert.equal(await opened.page.evaluate(() => window.audioPlayersMade), 84, "one player per key, made once");
       assert.equal(await opened.page.evaluate(() => document.querySelectorAll(".pressed").length), 0);
       await opened.context.close();
     });
 
-    test("40 different keys share the 32 players, each playing its own note", async () => {
+    test("when a note finishes, its player is rewound and ready for the next press", async () => {
       const opened = await openPiano(browser, FILE_URL);
       await opened.page.click("#start");
-      const centres = (await keyCentres(opened.page)).slice(20, 60);
-      for (const key of [...centres, centres[0]]) {
-        await opened.page.mouse.move(key.x, key.y);
+      const d4 = (await keyCentres(opened.page)).find((k) => k.label === "D4");
+      for (let round = 0; round < 2; round++) {
+        await opened.page.mouse.move(d4.x, d4.y);
         await opened.page.mouse.down();
-        await waitUntilPlaying(opened.page, key.label);
+        await waitUntilPlaying(opened.page, "D4");
         await opened.page.mouse.up();
+        await opened.page.waitForFunction(() => {
+          const player = keys.find((k) => k.button.textContent === "D4").player;
+          return player.paused && player.currentTime === 0;
+        }, null, { timeout: 5000 });
       }
-      assert.equal(await opened.page.evaluate(() => window.audioPlayersMade), 32);
       await checkNoProblems(opened);
       await opened.context.close();
     });
@@ -252,7 +274,7 @@ for (const engine of ENGINES) {
       const opened = await openPiano(browser, HTTP_URL);
       await opened.page.click("#start");
       await opened.page.evaluate(() => {
-        players[0].src = new URL("sounds/missing.m4a", document.baseURI).href;
+        keys[0].player.src = new URL("sounds/missing.m4a", document.baseURI).href;
       });
       await opened.page.waitForFunction(() => document.getElementById("status").textContent !== "", null, { timeout: 5000 });
       assert.match(await opened.page.textContent("#status"), /^Sound problem: MediaError \d/);
@@ -282,7 +304,7 @@ for (const engine of ENGINES) {
         await opened.page.mouse.move(key.x, key.y);
         await opened.page.mouse.down();
         await waitUntilPlaying(opened.page, key.label);
-        const src = await opened.page.evaluate((label) => players.find((p) => p.src === keys.find((k) => k.button.textContent === label).soundUrl).src, key.label);
+        const src = await opened.page.evaluate((label) => keys.find((k) => k.button.textContent === label).player.src, key.label);
         assert.ok(src.endsWith(`/sounds/${key.label.replace("#", "s")}.m4a`), `${key.label} played ${src}`);
         await opened.page.mouse.up();
       }
@@ -300,6 +322,25 @@ for (const engine of ENGINES) {
         await opened.context.close();
       });
     }
+
+    test("with the AAC copies, every note is loaded at the start tap, so keys still play offline", async (t) => {
+      const opened = await openPiano(browser, HTTP_URL, {}, refuseWav);
+      if (await skipUnlessAac(t, opened)) {
+        await opened.page.click("#start");
+        try {
+          await opened.page.waitForFunction(() => keys.every((k) => k.player.src === k.soundUrl && k.player.readyState >= 2), null, { timeout: 30000 });
+        } catch (error) {
+          const states = await opened.page.evaluate(() => keys.filter((k) => !(k.player.src === k.soundUrl && k.player.readyState >= 2)).map((k) => `${k.button.textContent}:${k.player.readyState}`));
+          throw new Error(`not loaded after 30 s: ${states.join(" ")}`);
+        }
+        const requestsBefore = serverRequests.length;
+        await opened.context.setOffline(true);
+        await pressEveryKeyExpectingFiles(opened);
+        assert.equal(serverRequests.length, requestsBefore, "pressing keys downloaded nothing");
+        await checkNoProblems(opened);
+      }
+      await opened.context.close();
+    });
 
     test("a browser that accepts WAV but then fails to play the generated sounds switches to the AAC copies", async (t) => {
       const opened = await openPiano(browser, HTTP_URL, {}, breakGeneratedWav);
@@ -357,7 +398,7 @@ for (const engine of ENGINES) {
         const opened = await openPiano(browser, HTTP_URL, { bypassCSP: true });
         const sounds = await opened.page.evaluate(async () => {
           const result = [];
-          for (const label of [...keys.map((k) => k.button.textContent), "silence"]) {
+          for (const label of keys.map((k) => k.button.textContent)) {
             const response = await fetch(new URL("sounds/" + label.replace("#", "s") + ".m4a", document.baseURI));
             const decoded = await new OfflineAudioContext(1, 44100, 44100).decodeAudioData(await response.arrayBuffer());
             const samples = Int16Array.from(decoded.getChannelData(0), (v) => Math.round(v * 32767));
@@ -368,14 +409,10 @@ for (const engine of ENGINES) {
           }
           return result;
         });
-        assert.equal(sounds.length, 85);
+        assert.equal(sounds.length, 84);
         for (const sound of sounds) {
           const raw = Buffer.from(sound.base64, "base64");
           const samples = new Int16Array(raw.buffer, raw.byteOffset, raw.length / 2);
-          if (sound.label === "silence") {
-            assert.ok(samples.every((v) => Math.abs(v) <= 1), "silence is silent");
-            continue;
-          }
           const cents = centsBetween(measurePitch(samples, 44100), expectedFrequency(sound.label));
           assert.ok(Math.abs(cents) < 1, `${sound.label}: ${cents} cents off`);
         }
@@ -475,8 +512,8 @@ for (const engine of ENGINES) {
         test("if a press is refused, the note plays when the finger lifts", async () => {
           const opened = await openForTouch(browser, { strict: true });
           await opened.page.touchscreen.tap(195, 400);
-          // Swap in players that were never allowed to play.
-          await opened.page.evaluate(() => players.splice(0, players.length, ...Array.from({ length: 32 }, () => new Audio())));
+          // Give every key a player that was never allowed to play.
+          await opened.page.evaluate(() => { for (const key of keys) key.player = new Audio(key.soundUrl); });
           const b2 = (await keyCentres(opened.page)).find((k) => k.label === "B2");
           await opened.touch("touchStart", [{ x: b2.x, y: b2.y, id: 1 }]);
           await opened.page.waitForTimeout(300);
@@ -488,11 +525,15 @@ for (const engine of ENGINES) {
         });
       });
 
-      test("timing report: preparing sounds and starting a note", async (t) => {
-        for (const [mode, args] of [["normal", []], ["JavaScript compiler off, like Lockdown Mode", ["--js-flags=--jitless"]]]) {
+      test("timing report: preparing sounds, the start tap, and starting a note", async (t) => {
+        const jitless = ["--js-flags=--jitless"];
+        for (const [mode, args, getUrl, extraScript] of [
+          ["normal", [], () => FILE_URL, null],
+          ["JavaScript compiler off, like Lockdown Mode", jitless, () => FILE_URL, null],
+          ["compiler off, AAC copies over HTTP, like Lockdown Mode", jitless, () => HTTP_URL, refuseWav],
+        ]) {
           const timedBrowser = await playwright.chromium.launch({ args });
-          const opened = await openPiano(timedBrowser, FILE_URL);
-          await opened.page.click("#start");
+          const opened = await openPiano(timedBrowser, getUrl(), {}, extraScript);
           if (args.length > 0) {
             assert.equal(await opened.page.evaluate(() => typeof WebAssembly), "undefined", "WebAssembly disappears only when the compiler is really off");
           }
@@ -500,18 +541,24 @@ for (const engine of ENGINES) {
             const began = performance.now();
             for (const key of keys) URL.revokeObjectURL(soundUrl(key.frequency));
             const prepareMs = performance.now() - began;
-            const startDelay = async (key) => {
+            const startBegan = performance.now();
+            start();
+            const startTapMs = performance.now() - startBegan;
+            const key = keys[40];
+            for (let waited = 0; !(key.player.src === key.soundUrl && key.player.readyState >= 2) && waited < 10000; waited += 20) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            const startDelay = async () => {
               const pressedAt = performance.now();
               press(key);
-              const player = players[players.length - 1];
-              await new Promise((resolve) => player.addEventListener("playing", resolve, { once: true }));
+              await new Promise((resolve) => key.player.addEventListener("playing", resolve, { once: true }));
               release(key, false);
               return performance.now() - pressedAt;
             };
-            const fresh = await startDelay(keys[40]);
+            const first = await startDelay();
             await new Promise((resolve) => setTimeout(resolve, 1200));
-            const ready = await startDelay(keys[40]);
-            return { prepareMs: Math.round(prepareMs), firstPressMs: Math.round(fresh), laterPressMs: Math.round(ready) };
+            const later = await startDelay();
+            return { prepareMs: Math.round(prepareMs), startTapMs: Math.round(startTapMs), firstPressMs: Math.round(first), laterPressMs: Math.round(later) };
           });
           t.diagnostic(`${mode}: ${JSON.stringify(timing)}`);
           assert.ok(timing.prepareMs < 10000);

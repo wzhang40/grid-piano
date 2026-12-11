@@ -12,17 +12,18 @@ Use the online address (GitHub Pages) unless a step says otherwise.
    - If it only sounds when you lift your finger, note that.
    - A tuner app on another phone should show **A, 440 Hz**.
 4. Tap **C4** (fourth row, first column). A tuner should show **C, about 262 Hz**.
-5. Hold **C4** and **G4** together. Do you hear **both** notes, or does the second cut off the first?
-6. Play quickly across many keys for 10 seconds. Keys shouldn't stay teal after you let go, and no message should appear.
-7. Turn on aeroplane mode, or disconnect from the network, and keep playing. It should keep working.
-8. If a message line appears at any point, write down its exact text.
+5. Tap keys all over the grid, including ones you haven't played yet. Does each sound start as your finger lands, with no key noticeably slower than the others?
+6. Hold **C4** and **G4** together. Do you hear **both** notes, or does the second cut off the first?
+7. Play quickly across many keys for 10 seconds. Keys shouldn't stay teal after you let go, and no message should appear.
+8. Turn on aeroplane mode, or disconnect from the network, and keep playing. It should keep working.
+9. If a message line appears at any point, write down its exact text.
 
 ## 2. iPhone and iPad
 
 Do section 1 three times, in this order:
 
 1. **Lockdown Mode off.**
-2. **Lockdown Mode on.** Turn it on in Settings → Privacy & Security → Lockdown Mode; the phone restarts. Safari shows a "Lockdown Mode is on" banner. The piano should now use its AAC copies, so a key's very first note may start a moment late while its file downloads; later presses should be immediate.
+2. **Lockdown Mode on.** Turn it on in Settings → Privacy & Security → Lockdown Mode; the phone restarts. Safari shows a "Lockdown Mode is on" banner. The piano should now use its AAC copies. It downloads all 84 when you tap Tap to start, so wait two or three seconds before playing.
 3. **Lockdown Mode on, with the Ring/Silent switch on silent** (or Silent Mode on, on newer models). Does the piano still make sound?
 
 Also:

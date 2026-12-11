@@ -1,7 +1,7 @@
 // Checks the maths and the WAV files. Needs only Node.js: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { loadProgram, parseWav, measurePitch, centsBetween, REFERENCE_FREQUENCIES, SOUNDS_PATH } from "./helpers.mjs";
 
 const run = loadProgram();
@@ -73,13 +73,9 @@ test("every sound starts and ends in silence (no clicks)", () => {
   }
 });
 
-test("a 0 Hz note is complete silence (used to unlock the players)", () => {
-  const { samples } = parseWav(run("makeWav(0)"));
-  assert.ok(samples.every((value) => value === 0));
-});
-
-test("every key, and the silence, has a ready-made AAC copy in an MP4 file", () => {
-  for (const name of [...allNotes.map((note) => note.label.replace("#", "s")), "silence"]) {
+test("every key has a ready-made AAC copy in an MP4 file, and there are no other files", () => {
+  assert.deepEqual(readdirSync(SOUNDS_PATH).sort(), allNotes.map((note) => note.label.replace("#", "s") + ".m4a").sort());
+  for (const name of allNotes.map((note) => note.label.replace("#", "s"))) {
     const path = SOUNDS_PATH + name + ".m4a";
     assert.ok(existsSync(path), `sounds/${name}.m4a is missing; run: node tools/make-sounds.mjs`);
     const bytes = readFileSync(path);

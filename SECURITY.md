@@ -5,7 +5,7 @@
 The piano is one HTML file.
 
 - It **doesn't** read anything you type.
-- It **doesn't** use the network after it has loaded. The one exception is a browser that refuses WAV, such as Safari in Lockdown Mode: it downloads each note's AAC copy from the piano's own website the first time the note is played.
+- It **doesn't** use the network after it has loaded. The one exception is a browser that refuses WAV, such as Safari in Lockdown Mode: it downloads all 84 notes' AAC copies from the piano's own website when you tap Tap to start.
 - It **doesn't** store anything on your device: no cookies and no local storage.
 - It **doesn't** load or run code from anywhere else.
 - It **does** create 84 short sound files in memory, which disappear when you close the page.
@@ -18,7 +18,7 @@ The piano is one HTML file.
 | The page loads something harmful from elsewhere | `default-src 'none'` forbids every outside resource. Sound may come only from `blob:` addresses the page creates itself, or from its own website (`'self'`, the `sounds` folder). Images may come only from `data:` addresses inside the page. A test checks that the file contains no outside addresses. |
 | A dependency is compromised (supply-chain attack) | The piano has no dependencies. The test tool, Playwright, is pinned to an exact version with integrity hashes in `package-lock.json`, and it never becomes part of the piano. The GitHub actions in the workflow are pinned to exact commits, and the workflow can only read the repository. |
 | A changed or fake copy of the file | Each release lists the SHA-256 fingerprint of `index.html`; see "Checking your copy" in the README. The sound files are checked by the tests, which decode each one and measure its pitch, and `tools/make-sounds.mjs` can remake them. |
-| Rapid or unusual input breaks the page | A fixed set of 32 audio players is created once, and nothing is created per press. A test makes 1,000 rapid presses. Every sound error is caught and shown. |
+| Rapid or unusual input breaks the page | One audio player per key, 84 in all, is created once at the start tap, and nothing is created per press. The keys can't be used, even with the Tab key, until the start tap. A test makes 1,000 rapid presses. Every sound error is caught and shown. |
 
 ## What it can't protect against
 

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PvEdmd/VsRE28Lt1Lpmm/1iMoLdAXk4hjkU5cJBlFww='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob: 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sLSiu47IBdQ8hbJq8syaWAhQ4anMScf4FAozfwwPQv8='; style-src 'sha256-sLCckcYZmvg8Jb8w/ot8mSyG9ZBnmSbJ3+1g7S0w5zQ='; media-src blob: 'self'; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>12 × 7 Piano</title>
 <link rel="icon" href="data:,">
@@ -70,7 +70,7 @@ body {
 </head>
 <body>
 <p id="status" role="status"></p>
-<div id="keyboard"></div>
+<div id="keyboard" inert></div>
 <button id="start" disabled>Preparing sounds…<noscript> This piano needs JavaScript, which is turned off.</noscript></button>
 <script>
 "use strict";
@@ -82,14 +82,12 @@ const BOTTOM_OCTAVE = 1;
 const SAMPLES_PER_SECOND = 44100;
 const NOTE_SECONDS = 1;
 const LOUDNESS = 0.3;
-const PLAYER_COUNT = 32;
 
-// Parts of the page, and lists the program fills in.
+// Parts of the page, and the list of keys the program fills in.
 const statusLine = document.getElementById("status");
 const keyboard = document.getElementById("keyboard");
 const startButton = document.getElementById("start");
 const keys = [];
-const players = [];
 
 // Browsers that refuse WAV files, such as Safari in Lockdown Mode, play ready-made AAC copies instead.
 let useFiles = new Audio().canPlayType("audio/wav") === "";
@@ -153,32 +151,35 @@ function switchToFiles() {
   useFiles = true;
   for (const key of keys) {
     key.soundUrl = fileUrl(key.button.textContent);
+    if (key.player !== null) {
+      key.player.src = key.soundUrl;
+    }
   }
 }
 
-// Reuse the player that already holds this sound, or the one unused for longest.
-function playerFor(url) {
-  let player = players.find(function (candidate) {
-    return candidate.src === url;
-  });
-  if (player === undefined) {
-    player = players[0];
-    player.src = url;
-  }
-  players.splice(players.indexOf(player), 1);
-  players.push(player);
-  return player;
-}
-
+// Each key has its own player, already holding its note and rewound to the start.
 function play(key) {
-  const player = playerFor(key.soundUrl);
-  player.currentTime = 0;
-  return player.play();
+  if (key.player.currentTime !== 0) {
+    key.player.currentTime = 0;
+  }
+  return key.player.play();
 }
 
 function report(error) {
   if (error.name !== "AbortError") {
     statusLine.textContent = "Sound problem: " + error.name + ". " + error.message;
+  }
+}
+
+// A refused WAV sound means this browser needs the ready-made copies; anything else is shown.
+function noticeError(player) {
+  if (player.error === null) {
+    return;
+  }
+  if (player.error.code === 4 && player.src.startsWith("blob:")) {
+    switchToFiles();
+  } else {
+    report({ name: "MediaError " + player.error.code, message: player.error.message });
   }
 }
 
@@ -213,6 +214,7 @@ function addKey(octave, noteIndex) {
     button: document.createElement("button"),
     frequency: frequencyOf(octave, noteIndex),
     soundUrl: "",
+    player: null,
     retryOnRelease: false
   };
   key.button.textContent = name + octave;
@@ -262,21 +264,22 @@ function prepareSounds() {
   }
 }
 
-// The start tap is a deliberate action, so the browser lets every player make sound from now on.
+// Starting each key's player during the start tap, a deliberate action, lets it make sound from
+// now on. Pausing it at once means nothing is heard, and it carries on loading its note.
 function start() {
-  const silence = useFiles ? fileUrl("silence") : soundUrl(0);
-  for (let i = 0; i < PLAYER_COUNT; i++) {
-    const player = new Audio(silence);
+  for (const key of keys) {
+    const player = new Audio(key.soundUrl);
     player.addEventListener("error", function () {
-      if (player.error.code === 4 && player.src.startsWith("blob:")) {
-        switchToFiles();
-      } else {
-        report({ name: "MediaError " + player.error.code, message: player.error.message });
-      }
+      noticeError(player);
+    });
+    player.addEventListener("ended", function () {
+      player.currentTime = 0;
     });
     player.play().catch(function () {});
-    players.push(player);
+    player.pause();
+    key.player = player;
   }
+  keyboard.inert = false;
   startButton.remove();
 }
 
