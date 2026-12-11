@@ -81,7 +81,7 @@ If you change `index.html`, its fingerprint changes. Publish the new value with 
 Results so far (11 December 2026):
 
 - All 18 Node checks pass.
-- All 29 browser checks pass in Chromium. On GitHub, Firefox and WebKit run 20 each (results in the Actions tab). This includes the imitation of Lockdown Mode, where WAV is refused and every key must play its AAC copy from memory.
+- All 29 browser checks pass in Chromium, and on GitHub, Firefox and WebKit pass all 20 of theirs. This includes the imitation of Lockdown Mode, where WAV is refused and every key must play its AAC copy from memory.
 - On an iPhone in Lockdown Mode, a temporary test page compared four ways of starting a note. Loading the note into a player from memory at each press was the only way that kept making sound (1 tap in 19 failed): typically 0.29 s from touch to sound, and 0.41 s after a 30-second pause. Loading from the website, as the previous version did, took 0.51 s, and 1.07 s after the pause. Players that kept a note loaded between presses all failed together after a while (MediaError 3), and stopped making sound. This version uses the first way.
 - Earlier, an iPhone in Lockdown Mode refused the WAV sounds (MediaError 4), which led to the AAC copies. The copies then played.
 - GitHub's computers have no sound card, so the workflow gives them a silent virtual one. Without it, Firefox reports every sound as unplayable (media error 3). That run also showed the page wasn't displaying such errors, which it now does.
