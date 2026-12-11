@@ -65,7 +65,7 @@ So the piano carries a second copy of every note. The `sounds` folder holds 84 s
 
 - A browser that refuses WAV, such as Safari in Lockdown Mode, uses those files instead.
 - Before "Tap to start" can be tapped, that browser downloads all 84, plus the silence, into memory: about 0.8 MB in total. It checks each against a fingerprint written in the page (section 1.7). If any download fails, the page says so and doesn't start, rather than opening a piano with some keys missing.
-- A note starts sooner from memory than from the website. Tested on an iPhone in Lockdown Mode, notes typically started about 0.3 seconds after the finger landed, compared with about 0.5 seconds when loaded from the website.
+- A note starts sooner from memory than from the website. Tested on an iPhone in Lockdown Mode, notes typically started about 0.3 seconds after the finger landed, compared with about 0.5 seconds when loaded from the website. The first few notes after the start tap were slower, before settling.
 - Every other browser keeps using the WAV sounds the page makes itself, so on a computer the single file `index.html` is still enough.
 
 The page keeps **32 audio players** and lends them to keys as needed, not one per key. Chrome on Android once limited a page to 40 media players. The limit was later raised, but staying well under it keeps the piano safe if it comes back.
