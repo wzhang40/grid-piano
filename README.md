@@ -5,7 +5,7 @@ A piano with 84 keys arranged in a 12 × 7 grid, in a single small web page. Ope
 - **One file, plus a backup.** `index.html` is 423 lines (15 KB), and on a computer it is the whole piano. It installs nothing, sets no cookies and does no tracking. It uses no network once loaded, except in Safari with Lockdown Mode (see the next point).
 - **Makes its own sound.** The page calculates plain WAV audio itself, so it doesn't need the Web Audio API, which Apple's Lockdown Mode switches off. Lockdown Mode also refuses WAV, so the `sounds` folder holds AAC copies of the same notes, made from the page's own WAV output. Before "Tap to start" can be tapped, Safari in Lockdown Mode downloads all 84 copies (0.8 MB) into memory, because on an iPhone a note starts sooner from memory. The browser checks each copy against its fingerprint, listed in `index.html`. If any download fails, the page says so instead of starting.
 - **Explained line by line.** [EXPLAINED.md](EXPLAINED.md) walks through every line for readers with no background in programming or music, with links to the official standards. A test fails if any line is missing from the guide.
-- **Public domain.** See [LICENSE](LICENSE) (the Unlicense).
+- **Free and open source.** MIT Licence (see [LICENSE](LICENSE)). Copies published before 14 December 2026 were released into the public domain under the Unlicense, and stay that way.
 
 ## How to play
 
@@ -39,6 +39,10 @@ On iPhone and iPad, the closest thing to offline use: load the page while online
 - **Chords on iPhone may not work.** iOS has a long-standing rule against several media players sounding at once. It may let the piano play only one note at a time. This needs testing.
 - **Low notes are quiet on phone speakers.** The bottom row starts at 33 Hz, below what small speakers can produce. You hear the pitch through the note's overtones, but quietly. Headphones help.
 - **A key's first note may wait for the finger to lift**, on a browser stricter than the HTML standard requires. This is a deliberate safety net ([EXPLAINED.md, section 1.6](EXPLAINED.md#16-why-there-is-a-tap-to-start-screen-and-why-a-note-may-wait-for-your-finger-to-lift)).
+
+## How it's made
+
+It follows the principles in [wzhang40/workbench](https://github.com/wzhang40/workbench/blob/main/PRINCIPLES.md): safety first, the core function and nothing more, simple enough to check, and portable. [DECISIONS.md](DECISIONS.md) records why it is built this way, and [LESSONS.md](LESSONS.md) what it taught.
 
 ## Putting it on GitHub, step by step
 
@@ -104,4 +108,7 @@ Results so far (11 December 2026):
 | `tests/` | The automated checks |
 | `package.json`, `package-lock.json` | List the one test-only tool (Playwright) at an exact version. The piano itself has no dependencies. |
 | `.github/workflows/test.yml` | Runs the tests on GitHub after every change |
-| `LICENSE` | Public-domain dedication (the Unlicense) |
+| `DECISIONS.md` | Each major design decision, with the options and trade-offs |
+| `LESSONS.md` | What building this taught |
+| `CLAUDE.md` | Working notes for Claude: what must stay true, and what to run |
+| `LICENSE` | The MIT Licence |

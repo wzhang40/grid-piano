@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "A 12 by 7 grid piano in one self-contained HTML file.",
-  "license": "Unlicense",
+  "license": "MIT",
   "scripts": {
     "test": "node --test tests/sound.test.mjs tests/safety.test.mjs",
     "test:browser": "node --test --test-timeout=180000 tests/browser.test.mjs"
